@@ -1,8 +1,8 @@
 {
  "format": 1,
- "through": "charlottesville-2026",
- "cut_on": "2026-10-20",
- "code_rev": "4af95fdf1ef895d47584027dd0ea0847f3388152",
+ "through": "providence-nov2026",
+ "cut_on": "2026-11-28",
+ "code_rev": "95f76f24deb91332d99dc857c1186621dbaa5a74+dirty",
  "python": "3.14.3",
  "engine_sha256": "d73b02b17155d2c9f20ed98841af6cd39669c94e9b0db575b2441648600c18c2",
  "beta": 5,
@@ -525,15 +525,47 @@
   },
   {
    "filename": "vancouver-sept2026",
-   "results_sha256": "b443d70356e102096cbb4468f7096a18c4317c712ed4f629c9044c03315a786c"
+   "results_sha256": "72daa7c58f505f1d8738e4e38b1f2e90c59c6cd5c1f6142cfdc641f8972a30d2"
   },
   {
    "filename": "pdx2032-sept2026",
-   "results_sha256": "de43f854146994923b1549c20a4231194797f6526eb79562e072744112e88957"
+   "results_sha256": "d96c83c89e4c334e904f47f612f026720b92eca71cd5f5f88091b6dd318411a7"
   },
   {
    "filename": "charlottesville-2026",
-   "results_sha256": "425300acde0b1119acd87d45af67a17ffcf6352570e1a4e111a7140c4f6a0d84"
+   "results_sha256": "a7aaf2c99c20b5600906a6b182e2977222c6df89bb5fc09d84a99d90ba0be4d9"
+  },
+  {
+   "filename": "seattle-oct242026",
+   "results_sha256": "41119174a5c7b2b9d4744bf7e0aac398285d411b4d7de326803a6b0037bc7f0e"
+  },
+  {
+   "filename": "seattle-oct252026",
+   "results_sha256": "1794efcbfa0f511a148223c35a2162c77a4133342d83889723550e6c2e4fce06"
+  },
+  {
+   "filename": "nacc2026-d1",
+   "results_sha256": "9e615ed9bbce07132d9e538fa37f002c43689bfe40e30a4f86ccde3ddbf1195c"
+  },
+  {
+   "filename": "nacc2026-d2",
+   "results_sha256": "2b863b7d5422d620a29c429436aae75264a5f3bad274bb08eeb568e84a5404d5"
+  },
+  {
+   "filename": "nacc2026-aw",
+   "results_sha256": "7d48a09532ec0887277ec0599a3c14b38a0956ccf7f17ad0e48e8be068d5f4ff"
+  },
+  {
+   "filename": "nacc2026-d1p",
+   "results_sha256": "eeb9f275cdf95fcc2914cb63a243e0da9b5a47ddd51a23cd47aba6f06605f331"
+  },
+  {
+   "filename": "nacc2026-d2p",
+   "results_sha256": "cc667cb2286bb98199238def433df9206a0ccd70319d0a85787123cc949dab29"
+  },
+  {
+   "filename": "providence-nov2026",
+   "results_sha256": "a9718bf73b94d91c5d891741b6d892713cf63d543dcb650b4db8468bc6b13660"
   }
  ],
  "amendments": [
