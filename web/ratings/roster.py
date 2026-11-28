@@ -17,12 +17,12 @@ explicitly rather than serializing a model, so adding a private field to
 
 import csv
 import io
-import json
 from datetime import UTC
 
 from django.utils import timezone
 
 from players.models import Player
+from ratings.documents import serialize
 
 SCHEMA = "coco.roster/1"
 
@@ -97,7 +97,7 @@ def build_roster(generated_at=None) -> dict:
 def roster_json(generated_at=None) -> str:
     """``build_roster`` serialized. The one serializer both transports use, so
     they cannot disagree about formatting."""
-    return json.dumps(build_roster(generated_at), indent=2, ensure_ascii=False)
+    return serialize(build_roster(generated_at))
 
 
 def roster_csv(generated_at=None) -> str:

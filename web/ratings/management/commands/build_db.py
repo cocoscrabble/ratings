@@ -19,6 +19,7 @@ from django.db import transaction
 from coco_ratings.identity import canonical_player_number
 from coco_ratings.pipeline import process_old_results
 from coco_ratings.tournaments import TournamentDB
+from coco_ratings.validate import read_sources
 
 from players.models import Player
 from ratings.models import CurrentRating, Tournament, TournamentResult
@@ -37,6 +38,8 @@ class Command(BaseCommand):
             t.filename: t for t in TournamentDB.read_csv().tournaments if t.filename
         }
 
+        sources = read_sources()
+
         matched, unmatched = self._match_players(ratingsdb)
 
         with transaction.atomic():
@@ -44,7 +47,7 @@ class Command(BaseCommand):
             CurrentRating.objects.all().delete()
             Tournament.objects.all().delete()
 
-            tournaments = self._build_tournaments(ratingsdb, entries)
+            tournaments = self._build_tournaments(ratingsdb, entries, sources)
             self._build_current_ratings(ratingsdb, matched)
             self._build_results(ratingsdb, matched, tournaments)
 
@@ -102,7 +105,7 @@ class Command(BaseCommand):
                 unmatched.append(f"{rec.name} (no Player record with that name)")
         return matched, sorted(unmatched)
 
-    def _build_tournaments(self, ratingsdb, entries):
+    def _build_tournaments(self, ratingsdb, entries, sources):
         """Return {filename: Tournament} for every processed tournament."""
         seen = {t for reports in ratingsdb.report.values() for t in reports}
         tournaments = {}
@@ -115,6 +118,7 @@ class Command(BaseCommand):
                 city=e.city,
                 date=datetime.strptime(e.date, "%Y-%m-%d").date(),
                 order=e.sort_order,
+                source=sources.get(filename, ""),
             )
         return tournaments
 

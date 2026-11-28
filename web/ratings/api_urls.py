@@ -14,4 +14,5 @@ app_name = "api"
 
 urlpatterns = [
     path("roster/", views.roster_api, name="roster"),
+    path("ratings/", views.ratings_api, name="ratings"),
 ]

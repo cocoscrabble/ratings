@@ -3,7 +3,7 @@
 import secrets
 
 from django.conf import settings
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse, HttpResponseNotModified, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.clickjacking import xframe_options_exempt
 from django.views.decorators.csrf import csrf_exempt
@@ -11,7 +11,9 @@ from django.views.decorators.http import require_GET
 
 from accounts.decorators import staff_required
 from ratings.models import CurrentRating, Tournament, TournamentResult
-from ratings.roster import roster_csv, roster_json, snapshot_filename
+from ratings.documents import etag, serialize
+from ratings.feed import build_ratings_feed
+from ratings.roster import build_roster, roster_csv, roster_json, snapshot_filename
 
 # The per-player page lives in the players app (players.views.player_detail),
 # which shows both the published rating history and this project's computed
@@ -154,9 +156,46 @@ def roster_api(request):
     hundred rows.
     """
     if not _roster_token_ok(request):
-        return JsonResponse(
-            {"error": "A valid roster token is required."},
-            status=401,
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    return HttpResponse(roster_json(), content_type="application/json")
+        return _unauthorized()
+    return _document_response(request, build_roster())
+
+
+@csrf_exempt
+@require_GET
+def ratings_api(request):
+    """The ``coco.ratings/1`` document: every tournament's official results.
+
+    What Baxter mirrors to show official ratings for its own divisions (each
+    tournament carries the ``source`` that links it to one). Same token and the
+    same conditional GET as the roster, since the same client polls both on the
+    same timer.
+    """
+    if not _roster_token_ok(request):
+        return _unauthorized()
+    return _document_response(request, build_ratings_feed())
+
+
+def _unauthorized():
+    return JsonResponse(
+        {"error": "A valid roster token is required."},
+        status=401,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def _document_response(request, doc):
+    """``doc`` as JSON with an ETag, or a bodiless 304 if the client has it.
+
+    A tag in ``If-None-Match`` is matched with or without a weak ``W/`` prefix,
+    because a proxy that compresses the body is allowed to weaken it.
+    """
+    tag = etag(doc)
+    presented = {
+        t.strip().removeprefix("W/")
+        for t in request.headers.get("If-None-Match", "").split(",")
+    }
+    if tag in presented or "*" in presented:
+        return HttpResponseNotModified(headers={"ETag": tag})
+    return HttpResponse(
+        serialize(doc), content_type="application/json", headers={"ETag": tag}
+    )

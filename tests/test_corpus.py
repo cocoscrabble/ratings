@@ -10,7 +10,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
-from coco_ratings.validate import check
+from coco_ratings.validate import check, read_sources
 
 HEADER = "Submitted On,Round,Winner,Winners Score,Opponent,Opponents Score"
 NUMBERED = HEADER + ",Winner Number,Opponent Number"
@@ -22,8 +22,8 @@ class LiveCorpusTest(unittest.TestCase):
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
 
 
-class ChecksTest(unittest.TestCase):
-    """Each check, on a scratch corpus with one thing wrong."""
+class ScratchCorpus(unittest.TestCase):
+    """A small, valid corpus in a temporary directory, for each test to break."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -61,6 +61,7 @@ class ChecksTest(unittest.TestCase):
             tournaments_csv=self.root / "tournaments.csv",
             players_csv=self.root / "players.csv",
             milestone_dir=self.root / "no-milestone",
+            sources_csv=self.root / "sources.csv",
             build=False,
         )
 
@@ -70,6 +71,10 @@ class ChecksTest(unittest.TestCase):
             any(fragment in p for p in problems),
             f"expected a problem mentioning {fragment!r}, got {problems}",
         )
+
+
+class ChecksTest(ScratchCorpus):
+    """Each check, on a scratch corpus with one thing wrong."""
 
     def test_a_good_corpus_passes(self):
         self.assertEqual(self.problems(), [])
@@ -201,3 +206,51 @@ class ChecksTest(unittest.TestCase):
     def test_numbered_bye(self):
         self.results("t-2026", f"{NUMBERED}\nx,1,Ann Able,50,Bye,0,1,BYE\n")
         self.assertEqual(self.problems(), [])
+
+
+class SourcesTest(ScratchCorpus):
+    """``data/sources.csv``: which Baxter division each tournament came from."""
+
+    def sources(self, *rows, header="Filename,Source"):
+        self.write("sources.csv", "\n".join([header, *rows]) + "\n")
+
+    def test_no_sources_file_is_fine(self):
+        self.assertEqual(self.problems(), [])
+
+    def test_a_good_link_passes(self):
+        self.sources("t-2026,baxter:42:118")
+        self.assertEqual(self.problems(), [])
+
+    def test_a_link_to_an_unlisted_tournament(self):
+        self.sources("t-2025,baxter:42:118")
+        self.assertProblem("no row in tournaments.csv has Filename 't-2025'")
+
+    def test_a_malformed_source(self):
+        for bad in ("baxter:42", "baxter:0:118", "pdx:42:118", "baxter:42:118x"):
+            with self.subTest(bad):
+                self.sources(f"t-2026,{bad}")
+                self.assertProblem("is not baxter:<tournament id>:<division id>")
+
+    def test_one_tournament_with_two_sources(self):
+        self.sources("t-2026,baxter:42:118", "t-2026,baxter:42:119")
+        self.assertProblem("t-2026 already has a source on line 2")
+
+    def test_one_source_for_two_tournaments(self):
+        self.tournaments.append(("Other Open", "u-2026", "2026-11-02"))
+        self.results("u-2026", f"""\
+            {HEADER}
+            x,1,Ann Able,400,Bob Baker,350
+        """)
+        self.sources("t-2026,baxter:42:118", "u-2026,baxter:42:118")
+        self.assertProblem("baxter:42:118 is already the source of t-2026")
+
+    def test_a_bad_header(self):
+        self.sources("t-2026,baxter:42:118", header="File,Origin")
+        self.assertProblem("header should be Filename,Source")
+
+    def test_read_sources(self):
+        self.sources("t-2026,baxter:42:118", "", "only-one-cell")
+        self.assertEqual(
+            read_sources(self.root / "sources.csv"), {"t-2026": "baxter:42:118"}
+        )
+        self.assertEqual(read_sources(self.root / "absent.csv"), {})

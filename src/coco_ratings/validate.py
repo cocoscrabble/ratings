@@ -11,6 +11,9 @@ Two levels:
   has exactly one results file, and every ``.csv``/``.tsv`` in ``results/``
   belongs to a listed tournament (a misnamed file is otherwise silently
   ignored by the replay).
+- **Every source link**: each row of the optional ``data/sources.csv``
+  (``Filename,Source``) names a listed tournament and a well-formed source, and
+  no tournament or source appears twice. See ``read_sources``.
 - **Tournaments after the milestone** also get the per-game checks: player
   identity, scores, rounds, duplicates. Frozen files are pinned by sha256 in
   ``milestone/manifest.json`` and their ratings are published, and several
@@ -45,6 +48,18 @@ RESULT_COLUMNS = ["submitted on", "round", "winner", "winners score",
 NUMBER_COLUMNS = ("winner number", "opponent number")
 DATA_FILE = re.compile(r"^(?P<prefix>.+)-(?P<kind>results|ratings)\.(?:csv|tsv)$")
 
+# Where each tournament came from, when a system other than a human made it:
+# ``baxter:<tournament id>:<division id>``, the ids being Baxter's (stable)
+# database keys. It is provenance, not a rating input, so it lives in its own
+# file rather than as a column of tournaments.csv: ``TournamentEntry`` is part
+# of the engine fingerprint (``milestone.engine_fingerprint``), and widening it
+# would demand a milestone cut for a column the replay never reads. This module
+# is outside the fingerprint, which is also why the path is defined here and
+# not in ``paths``. See ../baxter/plans/PLAN_RATINGS_INTERCHANGE.md §3.
+SOURCES_CSV = paths.DATA_DIR / "sources.csv"
+SOURCE_COLUMNS = ["Filename", "Source"]
+SOURCE_FORMAT = re.compile(r"^baxter:[1-9]\d*:[1-9]\d*$")
+
 
 def _did_you_mean(word, candidates):
     close = difflib.get_close_matches(word, candidates, n=1, cutoff=0.75)
@@ -52,7 +67,7 @@ def _did_you_mean(word, candidates):
 
 
 def check(results_dir=None, tournaments_csv=None, players_csv=None,
-          milestone_dir=None, build=True) -> list[str]:
+          milestone_dir=None, sources_csv=None, build=True) -> list[str]:
     """Every problem found in the corpus, as one line each; [] if none.
 
     The directories default to the live ones. ``build`` also runs the full
@@ -63,11 +78,13 @@ def check(results_dir=None, tournaments_csv=None, players_csv=None,
     tournaments_csv = Path(tournaments_csv or paths.TOURNAMENTS_CSV)
     players_csv = Path(players_csv or paths.PLAYERS_CSV)
     milestone_dir = Path(milestone_dir or paths.MILESTONE_DIR)
+    sources_csv = Path(sources_csv or SOURCES_CSV)
 
     problems = []
     entries = _check_tournament_list(tournaments_csv, problems)
     listed = {e.filename for e in entries if e.filename}
     files = _check_results_dir(results_dir, listed, problems)
+    _check_sources(sources_csv, listed, problems)
 
     milestone = Milestone.load(milestone_dir)
     frozen = set(milestone.frozen_filenames) if milestone else set()
@@ -151,6 +168,82 @@ def _check_tournament_list(path, problems):
                 )
             seen.setdefault(e.filename, reader.line_num)
     return entries
+
+
+def read_sources(path=None) -> dict[str, str]:
+    """``{filename: source}`` from ``data/sources.csv``; ``{}`` if it is absent.
+
+    Lenient on purpose: it is what ``build_db`` reads, and a malformed row is
+    the validator's to report (``_check_sources``), not a reason to fail a
+    deploy. Rows without both cells are skipped; a repeated filename keeps its
+    first source, as the validator's message assumes.
+    """
+    path = Path(path or SOURCES_CSV)
+    if not path.exists():
+        return {}
+    sources = {}
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        reader = csv.reader(f)
+        next(reader, None)
+        for row in reader:
+            if len(row) < 2 or not row[0].strip() or not row[1].strip():
+                continue
+            sources.setdefault(row[0].strip(), row[1].strip())
+    return sources
+
+
+def _check_sources(path, listed, problems):
+    """Report what is wrong with ``data/sources.csv``. Absent is fine.
+
+    Every row must name a tournament that is in tournaments.csv (a link to
+    nothing is a typo that would otherwise silently link nothing), carry a
+    ``baxter:<id>:<id>`` source, and be the only row for both its filename and
+    its source: one Baxter division is one rated tournament.
+    """
+    if not path.exists():
+        return
+    where = path.name
+    by_filename, by_source = {}, {}
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        reader = csv.reader(f)
+        header = next(reader, [])
+        if [normalize_header(c) for c in header] != [
+            c.casefold() for c in SOURCE_COLUMNS
+        ]:
+            problems.append(
+                f"{where}: header should be {','.join(SOURCE_COLUMNS)}, "
+                f"got {','.join(header)}"
+            )
+            return
+        for row in reader:
+            line = f"{where}:{reader.line_num}"
+            if not any(c.strip() for c in row):
+                problems.append(f"{line}: blank line")
+                continue
+            if len(row) != 2:
+                problems.append(f"{line}: {len(row)} columns, expected 2 (Filename,Source)")
+                continue
+            filename, source = (c.strip() for c in row)
+            if filename not in listed:
+                problems.append(
+                    f"{line}: no row in tournaments.csv has Filename {filename!r}"
+                    + _did_you_mean(filename, sorted(listed))
+                )
+            if not SOURCE_FORMAT.match(source):
+                problems.append(
+                    f"{line}: Source {source!r} is not baxter:<tournament id>:<division id>"
+                )
+            if filename in by_filename:
+                problems.append(
+                    f"{line}: {filename} already has a source on line {by_filename[filename]}"
+                )
+            if source in by_source:
+                problems.append(
+                    f"{line}: {source} is already the source of {by_source[source][1]} "
+                    f"on line {by_source[source][0]}"
+                )
+            by_filename.setdefault(filename, reader.line_num)
+            by_source.setdefault(source, (reader.line_num, filename))
 
 
 def _check_results_dir(results_dir, listed, problems):
