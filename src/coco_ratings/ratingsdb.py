@@ -11,6 +11,7 @@ import csv
 from dataclasses import dataclass
 from datetime import datetime
 
+from coco_ratings.core import RatingsCalculator
 from coco_ratings.rating import Tournament
 
 
@@ -57,6 +58,11 @@ class PlayerReport:
     wins: float
     losses: float
     spread: int
+    # The tournament performance rating (RatingsCalculator.performance_rating),
+    # rounded; None when no game counted (all byes or forfeits). An output
+    # only: no rating reads it, and the milestone does not store it, since it
+    # is recomputed from the same history every build.
+    performance: int | None = None
 
     @classmethod
     def from_tournament_player(cls, p, coco_id):
@@ -170,13 +176,25 @@ class RatingsDB:
         return number
 
     def update(self, tournament):
+        """Record a rated (or frozen) tournament's outcome for each player.
+
+        Called once every player's starting rating is final: after
+        ``calc_ratings``, or after the milestone has filled a frozen
+        tournament's ratings from its history. That is what lets performance be
+        computed here for both, from the same inputs the rating used.
+        """
+        calculator = RatingsCalculator(self.beta)
         for s in tournament.sections:
             for p in s.get_players():
                 key = self.key_for(p)
                 self.players[key] = PlayerRecord.from_tournament_player(p)
-                self.report[key][tournament.name] = (
-                    PlayerReport.from_tournament_player(p, self.coco_id_for(p))
-                )
+                report = PlayerReport.from_tournament_player(p, self.coco_id_for(p))
+                # From the deviations as published (two places, as
+                # from_tournament_player rounds them and the milestone stores
+                # them), so a frozen tournament reports what it did when rated.
+                performance = calculator.performance_rating(p, deviation_places=2)
+                report.performance = None if performance is None else round(performance)
+                self.report[key][tournament.name] = report
 
     def adjust_tournament(self, tournament):
         for s in tournament.sections:

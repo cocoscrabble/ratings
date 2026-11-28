@@ -149,6 +149,7 @@ class Command(BaseCommand):
                 wins=rep.wins,
                 losses=rep.losses,
                 spread=rep.spread,
+                performance=rep.performance,
             )
             for key, reports in ratingsdb.report.items()
             if key in matched

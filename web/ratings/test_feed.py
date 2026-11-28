@@ -36,7 +36,7 @@ def _feed_fixture():
         TournamentResult.objects.create(
             player=player, tournament=t, old_rating=old, new_rating=new,
             old_deviation=81.2, new_deviation=79.9, games=14, wins=9,
-            losses=5, spread=812,
+            losses=5, spread=812, performance=new + 40,
         )
     return alec, t
 
@@ -185,3 +185,17 @@ class BuildDbSourceTests(TestCase):
                 .values_list("source", flat=True)),
             {""},
         )
+
+
+class BuildDbPerformanceTests(TestCase):
+    """``build_db`` publishes every result's performance, frozen ones included."""
+
+    def test_every_result_has_a_performance(self):
+        from coco_ratings import paths
+
+        # The release phase's order: seed identity, then build.
+        call_command("import_csv", "--current", str(paths.PLAYERS_CSV), verbosity=0)
+        call_command("build_db", verbosity=0)
+        results = TournamentResult.objects.all()
+        self.assertTrue(results.exists())
+        self.assertFalse(results.filter(performance__isnull=True).exists())

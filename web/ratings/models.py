@@ -91,6 +91,10 @@ class TournamentResult(models.Model):
     wins = models.FloatField()
     losses = models.FloatField()
     spread = models.IntegerField()
+    # The tournament performance rating (RatingsCalculator.performance_rating):
+    # the starting rating at which this tournament would have left the player
+    # unchanged. Null when no game counted (all byes or forfeits).
+    performance = models.IntegerField(null=True, blank=True)
 
     class Meta:
         constraints = [

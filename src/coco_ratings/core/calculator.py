@@ -105,29 +105,21 @@ class RatingsCalculator:
 
         return multiplier
 
-    def calc_new_rating_for_player(self, player):
-        """An implementation of the Norwegian rating system.
+    def _rated_terms(self, player, deviation_places=None):
+        """``(game, rho, nu)`` for each of ``player``'s games the formula reads.
 
-        Rates a single player based on spread.
+        ``rho`` is the game's uncertainty (opponent's deviation plus the spread
+        noise) and ``nu`` its performance (opponent's rating plus the spread in
+        rating points). One definition, shared by the rating itself and by
+        :meth:`performance_rating`, so the two cannot disagree about which games
+        count or how.
+
+        ``deviation_places`` rounds each opponent's deviation first; the rating
+        never does, so it is None there (see :meth:`performance_rating`).
         """
-
         tau = self.tau
         beta = self.beta
-
-        mu = player.init_rating
-        logger.debug(
-            "rating %s: initial = %d, multiplier = %f",
-            player.name,
-            mu,
-            self._player_multiplier(player),
-        )
-
-        # Deviation is adjusted for inactive time when player is loaded
-        sigma = player.init_rating_deviation
-
-        rhos = []  # opponent uncertainty factor
-        nus = []  # performance rating by game
-        games = []  # games considered for rating
+        terms = []
         for g in player.games:
             opponent = g.opponent
             # The zero-score test is also inside is_rated; it stays spelled out
@@ -143,6 +135,8 @@ class RatingsCalculator:
                 continue
             opponent_mu = opponent.init_rating
             opponent_sigma = opponent.init_rating_deviation
+            if deviation_places is not None:
+                opponent_sigma = round(opponent_sigma, deviation_places)
             g_rho = (beta**2) * (tau**2) + opponent_sigma**2
             g_nu = opponent_mu + (beta * g.spread)
             logger.debug(
@@ -153,9 +147,58 @@ class RatingsCalculator:
                 g_rho,
                 g_nu,
             )
-            rhos.append(g_rho)
-            nus.append(g_nu)
-            games.append(g)
+            terms.append((g, g_rho, g_nu))
+        return terms
+
+    def performance_rating(self, player, deviation_places=None):
+        """The player's tournament performance, or None if no game counted.
+
+        The weighted mean of the per-game performances, ``Σ(ν/ρ) / Σ(1/ρ)``:
+        the starting rating at which this tournament would have left the player
+        exactly where they began. Since the rating change works out to
+        ``σ'·Σ(1/ρ)·(performance − μ)``, a player gains rating precisely when
+        their performance is above their starting rating (before the
+        multiplier, which scales the change but never flips it).
+
+        An **output** only. It reads the same inputs as the rating (opponents'
+        starting ratings and deviations, the spreads) and changes nothing, so it
+        can be computed for a frozen tournament from its milestone history as
+        well as for one being rated now.
+
+        ``deviation_places`` rounds opponents' deviations to the precision a
+        caller publishes them at. The official record stores deviations to two
+        places, and a frozen tournament's are read back from it, so computing
+        from the published values is what makes a frozen tournament's
+        performance identical to the one it had when it was rated.
+        """
+        terms = self._rated_terms(player, deviation_places)
+        if not terms:
+            return None
+        sum1 = sum(1 / rho for _, rho, _ in terms)
+        sum2 = sum(nu / rho for _, rho, nu in terms)
+        return sum2 / sum1
+
+    def calc_new_rating_for_player(self, player):
+        """An implementation of the Norwegian rating system.
+
+        Rates a single player based on spread.
+        """
+
+        mu = player.init_rating
+        logger.debug(
+            "rating %s: initial = %d, multiplier = %f",
+            player.name,
+            mu,
+            self._player_multiplier(player),
+        )
+
+        # Deviation is adjusted for inactive time when player is loaded
+        sigma = player.init_rating_deviation
+
+        terms = self._rated_terms(player)
+        rhos = [rho for _, rho, _ in terms]  # opponent uncertainty factor
+        nus = [nu for _, _, nu in terms]  # performance rating by game
+        games = [g for g, _, _ in terms]  # games considered for rating
         # sum of inverse of uncertainty factors (to find 'effective'
         # deviation)
         sum1 = sum(1 / rho for rho in rhos)

@@ -41,6 +41,7 @@ RESULT_FIELDS = (
     "wins",
     "losses",
     "spread",
+    "performance",
 )
 
 
@@ -71,6 +72,7 @@ def _result_row(result) -> dict:
         "wins": result.wins,
         "losses": result.losses,
         "spread": result.spread,
+        "performance": result.performance,
     }
 
 
