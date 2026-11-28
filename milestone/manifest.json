@@ -2,9 +2,9 @@
  "format": 1,
  "through": "providence-nov2026",
  "cut_on": "2026-11-28",
- "code_rev": "95f76f24deb91332d99dc857c1186621dbaa5a74+dirty",
+ "code_rev": "d531ca95fd8aa555e582f67076d6031a880d5a38",
  "python": "3.14.3",
- "engine_sha256": "d73b02b17155d2c9f20ed98841af6cd39669c94e9b0db575b2441648600c18c2",
+ "engine_sha256": "f02413e6eafe77dd42d0ac5a4f2180d5795d1f11fb69e32abb1f647df4effc50",
  "beta": 5,
  "frozen": [
   {
