@@ -218,21 +218,21 @@ class SourcesTest(ScratchCorpus):
         self.assertEqual(self.problems(), [])
 
     def test_a_good_link_passes(self):
-        self.sources("t-2026,baxter:42:118")
+        self.sources("t-2026,baxter:d_3hf7wa1c")
         self.assertEqual(self.problems(), [])
 
     def test_a_link_to_an_unlisted_tournament(self):
-        self.sources("t-2025,baxter:42:118")
+        self.sources("t-2025,baxter:d_3hf7wa1c")
         self.assertProblem("no row in tournaments.csv has Filename 't-2025'")
 
     def test_a_malformed_source(self):
-        for bad in ("baxter:42", "baxter:0:118", "pdx:42:118", "baxter:42:118x"):
+        for bad in ("baxter:42:118", "baxter:d_3hf7", "pdx:d_3hf7wa1c", "baxter:d_3hf7wa1cx", "baxter:d_3HF7WA1C"):
             with self.subTest(bad):
                 self.sources(f"t-2026,{bad}")
-                self.assertProblem("is not baxter:<tournament id>:<division id>")
+                self.assertProblem("is not baxter:<division id>")
 
     def test_one_tournament_with_two_sources(self):
-        self.sources("t-2026,baxter:42:118", "t-2026,baxter:42:119")
+        self.sources("t-2026,baxter:d_3hf7wa1c", "t-2026,baxter:d_9pq2rt5m")
         self.assertProblem("t-2026 already has a source on line 2")
 
     def test_one_source_for_two_tournaments(self):
@@ -241,16 +241,16 @@ class SourcesTest(ScratchCorpus):
             {HEADER}
             x,1,Ann Able,400,Bob Baker,350
         """)
-        self.sources("t-2026,baxter:42:118", "u-2026,baxter:42:118")
-        self.assertProblem("baxter:42:118 is already the source of t-2026")
+        self.sources("t-2026,baxter:d_3hf7wa1c", "u-2026,baxter:d_3hf7wa1c")
+        self.assertProblem("baxter:d_3hf7wa1c is already the source of t-2026")
 
     def test_a_bad_header(self):
-        self.sources("t-2026,baxter:42:118", header="File,Origin")
+        self.sources("t-2026,baxter:d_3hf7wa1c", header="File,Origin")
         self.assertProblem("header should be Filename,Source")
 
     def test_read_sources(self):
-        self.sources("t-2026,baxter:42:118", "", "only-one-cell")
+        self.sources("t-2026,baxter:d_3hf7wa1c", "", "only-one-cell")
         self.assertEqual(
-            read_sources(self.root / "sources.csv"), {"t-2026": "baxter:42:118"}
+            read_sources(self.root / "sources.csv"), {"t-2026": "baxter:d_3hf7wa1c"}
         )
         self.assertEqual(read_sources(self.root / "absent.csv"), {})

@@ -30,7 +30,7 @@ def _feed_fixture():
     t = Tournament.objects.create(
         filename="nacc2026-d1", fancy_name="NACC", division="D1",
         city="Seattle", date=date(2026, 11, 8), order=1,
-        source="baxter:42:118",
+        source="baxter:d_3hf7wa1c",
     )
     for player, old, new in ((alec, 1702, 1731), (bea, 1500, 1488)):
         TournamentResult.objects.create(
@@ -56,7 +56,7 @@ class RatingsFeedDocumentTests(TestCase):
             {"filename", "name", "division", "city", "date", "order", "source",
              "results_sha256", "results"},
         )
-        self.assertEqual(t["source"], "baxter:42:118")
+        self.assertEqual(t["source"], "baxter:d_3hf7wa1c")
         self.assertEqual(t["date"], "2026-11-08")
 
     def test_result_rows_are_exactly_the_whitelist(self):
@@ -174,11 +174,11 @@ class BuildDbSourceTests(TestCase):
     def test_sources_land_on_the_tournament(self):
         with tempfile.TemporaryDirectory() as tmp:
             sources = Path(tmp) / "sources.csv"
-            sources.write_text("Filename,Source\nloco-2021,baxter:1:2\n")
+            sources.write_text("Filename,Source\nloco-2021,baxter:d_0000abcd\n")
             with mock.patch("coco_ratings.validate.SOURCES_CSV", sources):
                 call_command("build_db", verbosity=0)
         self.assertEqual(
-            Tournament.objects.get(filename="loco-2021").source, "baxter:1:2"
+            Tournament.objects.get(filename="loco-2021").source, "baxter:d_0000abcd"
         )
         self.assertEqual(
             set(Tournament.objects.exclude(filename="loco-2021")

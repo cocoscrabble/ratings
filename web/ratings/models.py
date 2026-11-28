@@ -25,8 +25,8 @@ class Tournament(models.Model):
     # too — otherwise a player's history shows one row's new_rating not
     # matching the next row's old_rating.
     order = models.IntegerField(default=0)
-    # Which system produced it, from data/sources.csv: "baxter:<tournament
-    # id>:<division id>", or blank for a tournament a human added. This is how
+    # Which system produced it, from data/sources.csv: "baxter:<division public
+    # id>" (baxter:d_3hf7wa1c), or blank for a tournament a human added. This is how
     # Baxter finds the official result of one of its divisions in the ratings
     # feed (../baxter/plans/PLAN_RATINGS_INTERCHANGE.md §3).
     source = models.CharField(max_length=64, blank=True)

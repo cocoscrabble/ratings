@@ -49,8 +49,9 @@ NUMBER_COLUMNS = ("winner number", "opponent number")
 DATA_FILE = re.compile(r"^(?P<prefix>.+)-(?P<kind>results|ratings)\.(?:csv|tsv)$")
 
 # Where each tournament came from, when a system other than a human made it:
-# ``baxter:<tournament id>:<division id>``, the ids being Baxter's (stable)
-# database keys. It is provenance, not a rating input, so it lives in its own
+# ``baxter:<division public id>`` (``baxter:d_3hf7wa1c``): the division's
+# permanent public id, which Baxter shows on every division page and keeps
+# across replays. Never a database key. It is provenance, not a rating input, so it lives in its own
 # file rather than as a column of tournaments.csv: ``TournamentEntry`` is part
 # of the engine fingerprint (``milestone.engine_fingerprint``), and widening it
 # would demand a milestone cut for a column the replay never reads. This module
@@ -58,7 +59,7 @@ DATA_FILE = re.compile(r"^(?P<prefix>.+)-(?P<kind>results|ratings)\.(?:csv|tsv)$
 # not in ``paths``. See ../baxter/plans/PLAN_RATINGS_INTERCHANGE.md §3.
 SOURCES_CSV = paths.DATA_DIR / "sources.csv"
 SOURCE_COLUMNS = ["Filename", "Source"]
-SOURCE_FORMAT = re.compile(r"^baxter:[1-9]\d*:[1-9]\d*$")
+SOURCE_FORMAT = re.compile(r"^baxter:d_[0-9a-z]{8}$")
 
 
 def _did_you_mean(word, candidates):
@@ -197,7 +198,7 @@ def _check_sources(path, listed, problems):
 
     Every row must name a tournament that is in tournaments.csv (a link to
     nothing is a typo that would otherwise silently link nothing), carry a
-    ``baxter:<id>:<id>`` source, and be the only row for both its filename and
+    ``baxter:d_…`` source, and be the only row for both its filename and
     its source: one Baxter division is one rated tournament.
     """
     if not path.exists():
@@ -231,7 +232,9 @@ def _check_sources(path, listed, problems):
                 )
             if not SOURCE_FORMAT.match(source):
                 problems.append(
-                    f"{line}: Source {source!r} is not baxter:<tournament id>:<division id>"
+                    f"{line}: Source {source!r} is not baxter:<division id>, e.g. "
+                    f"baxter:d_3hf7wa1c (the id at the foot of the division's "
+                    f"Baxter pages)"
                 )
             if filename in by_filename:
                 problems.append(
