@@ -103,3 +103,17 @@ class PublishedPrecisionTest(unittest.TestCase):
             calc.performance_rating(me, deviation_places=2),
             calc.performance_rating(me2),
         )
+
+
+class FloorTest(unittest.TestCase):
+    def test_never_below_the_rating_floor(self):
+        from coco_ratings.core.calculator import RATING_FLOOR
+
+        calc = RatingsCalculator()
+        weak = player("weak", 400)
+        opponent = player("opponent", 420)
+        play(weak, opponent, 150, 500)  # lost by 350: 420 - 5 * 350 is far below
+        self.assertEqual(calc.performance_rating(weak), RATING_FLOOR)
+        # The rating itself already had this floor.
+        calc.calc_new_rating_for_player(weak)
+        self.assertGreaterEqual(weak.new_rating, RATING_FLOOR)

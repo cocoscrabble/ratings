@@ -24,6 +24,11 @@ import math
 # importing it must be able to quiet the engine without silencing itself.
 logger = logging.getLogger(__name__)
 
+# No rating goes below this, and no performance rating is reported below it
+# either: a lopsided result against weak opposition can otherwise put a
+# performance at 78, or below zero, beside ratings that cannot go under 300.
+RATING_FLOOR = 300
+
 
 class RatingsCalculator:
     """Class to organise ratings calculation code in one place."""
@@ -170,13 +175,18 @@ class RatingsCalculator:
         places, and a frozen tournament's are read back from it, so computing
         from the published values is what makes a frozen tournament's
         performance identical to the one it had when it was rated.
+
+        Never below ``RATING_FLOOR``, the floor ratings themselves have. (WGPO
+        meets the same problem from the other side, scoring an all-loss
+        tournament as 5% won; a spread-based performance stays finite, so a
+        floor is all it needs.)
         """
         terms = self._rated_terms(player, deviation_places)
         if not terms:
             return None
         sum1 = sum(1 / rho for _, rho, _ in terms)
         sum2 = sum(nu / rho for _, rho, nu in terms)
-        return sum2 / sum1
+        return max(sum2 / sum1, RATING_FLOOR)
 
     def calc_new_rating_for_player(self, player):
         """An implementation of the Norwegian rating system.
@@ -242,9 +252,9 @@ class RatingsCalculator:
             )
 
         # muPrime = mu + change
-        # Don't set rating lower than 300
+        # Don't set rating lower than the floor
         logger.info("Rated %s: %f -> %f", player.name, player.init_rating, mu_prime)
-        player.new_rating = max(round(mu_prime), 300)
+        player.new_rating = max(round(mu_prime), RATING_FLOOR)
 
         # if (player.new_rating < 1000): #believes all lousy players can improve :))
         #  sigmaPrime += math.sqrt(1000 - player.new_rating)
