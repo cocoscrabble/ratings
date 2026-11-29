@@ -5,6 +5,7 @@ build_db management command), so nothing here is a source of truth. Secrets and
 paths are environment-overridable for deployment (Dokku).
 """
 
+import base64
 import os
 import sys
 from pathlib import Path
@@ -49,11 +50,19 @@ SYNC_TRIGGER_TOKEN = os.environ.get("SYNC_TRIGGER_TOKEN", "")
 
 # The coco-ratings GitHub App, which commits approved submissions as PRs that
 # merge themselves (submissions/repo.py). All three or nothing: without them,
-# approval falls back to downloading the files. The key is a PEM; an env var
-# often carries its newlines as a literal "\n", so those are restored.
+# approval falls back to downloading the files.
+#
+# The key is a PEM. Production passes it base64-encoded
+# (GITHUB_APP_PRIVATE_KEY_B64), because ../vps sets config as unquoted
+# KEY=value words and a PEM has spaces and newlines. A plain PEM in
+# GITHUB_APP_PRIVATE_KEY also works, with newlines as a literal "\n" restored.
 GITHUB_APP_ID = os.environ.get("GITHUB_APP_ID", "")
 GITHUB_APP_INSTALLATION_ID = os.environ.get("GITHUB_APP_INSTALLATION_ID", "")
-GITHUB_APP_PRIVATE_KEY = os.environ.get("GITHUB_APP_PRIVATE_KEY", "").replace("\\n", "\n")
+GITHUB_APP_PRIVATE_KEY = (
+    base64.b64decode(os.environ["GITHUB_APP_PRIVATE_KEY_B64"]).decode()
+    if os.environ.get("GITHUB_APP_PRIVATE_KEY_B64")
+    else os.environ.get("GITHUB_APP_PRIVATE_KEY", "").replace("\\n", "\n")
+)
 # The repository those PRs go to, and this site's address for links back.
 RATINGS_REPO = os.environ.get("RATINGS_REPO", "cocoscrabble/ratings")
 SITE_URL = os.environ.get("SITE_URL", "https://playerdb.cocoscrabble.org")
