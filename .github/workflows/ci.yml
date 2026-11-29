@@ -27,7 +27,9 @@ jobs:
 
   deploy:
     needs: test
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    # Only the real repository deploys: a copy (the coco-ratings app's sandbox,
+    # a fork) runs the tests and stops.
+    if: github.repository == 'cocoscrabble/ratings' && github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

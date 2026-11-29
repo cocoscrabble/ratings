@@ -19,6 +19,9 @@ class Submission(models.Model):
     RATED = "rated"
     WITHDRAWN = "withdrawn"
     SUPERSEDED = "superseded"
+    # Approved, but its change will not merge (a failing check, a PR closed on
+    # GitHub): staff see why on the sign-off page and can retry or withdraw.
+    NEEDS_ATTENTION = "needs_attention"
     STATUSES = [
         (AWAITING_SIGNOFF, "Awaiting sign-off"),
         (REJECTED, "Returned to the director"),
@@ -26,6 +29,7 @@ class Submission(models.Model):
         (RATED, "Rated"),
         (WITHDRAWN, "Withdrawn"),
         (SUPERSEDED, "Superseded by a resubmission"),
+        (NEEDS_ATTENTION, "Needs attention"),
     ]
     # A submission in one of these is finished with; Baxter stops polling it.
     FINAL = {REJECTED, RATED, WITHDRAWN, SUPERSEDED}
@@ -67,6 +71,18 @@ class Submission(models.Model):
     reviewed_at = models.DateTimeField(null=True, blank=True)
     # Why staff returned it, shown to the director in Baxter.
     reject_reason = models.TextField(blank=True)
+
+    # The change that commits it (phase 4; flow.py). Empty until the queue
+    # reaches it. ``merged_sha`` is set once it merged; whether it is *rated*
+    # is still read from the deployed build, never from GitHub.
+    pr_number = models.IntegerField(null=True, blank=True)
+    pr_url = models.URLField(blank=True)
+    merged_sha = models.CharField(max_length=40, blank=True)
+    # Why it needs attention: the failing check's output, or what happened.
+    attention = models.TextField(blank=True)
+    # The change that takes it out again (Withdraw), once asked for.
+    withdraw_pr_number = models.IntegerField(null=True, blank=True)
+    withdraw_pr_url = models.URLField(blank=True)
 
     class Meta:
         ordering = ["-received_at"]

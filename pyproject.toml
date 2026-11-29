@@ -25,6 +25,7 @@ web = [
     "django>=5.0",
     "gunicorn>=26.0.0",
     "psycopg[binary]>=3.3.4",
+    "pyjwt[crypto]>=2.10",
     "whitenoise>=6.12.0",
 ]
 

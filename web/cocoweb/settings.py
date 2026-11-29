@@ -46,6 +46,17 @@ SUBMISSION_API_TOKEN = os.environ.get("SUBMISSION_API_TOKEN", "")
 # postdeploy). Both unset disables it; Baxter's hourly sync still catches up.
 BAXTER_SYNC_URL = os.environ.get("BAXTER_SYNC_URL", "")
 SYNC_TRIGGER_TOKEN = os.environ.get("SYNC_TRIGGER_TOKEN", "")
+
+# The coco-ratings GitHub App, which commits approved submissions as PRs that
+# merge themselves (submissions/repo.py). All three or nothing: without them,
+# approval falls back to downloading the files. The key is a PEM; an env var
+# often carries its newlines as a literal "\n", so those are restored.
+GITHUB_APP_ID = os.environ.get("GITHUB_APP_ID", "")
+GITHUB_APP_INSTALLATION_ID = os.environ.get("GITHUB_APP_INSTALLATION_ID", "")
+GITHUB_APP_PRIVATE_KEY = os.environ.get("GITHUB_APP_PRIVATE_KEY", "").replace("\\n", "\n")
+# The repository those PRs go to, and this site's address for links back.
+RATINGS_REPO = os.environ.get("RATINGS_REPO", "cocoscrabble/ratings")
+SITE_URL = os.environ.get("SITE_URL", "https://playerdb.cocoscrabble.org")
 CSRF_TRUSTED_ORIGINS = [
     o for o in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",") if o
 ]

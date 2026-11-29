@@ -534,3 +534,14 @@ body.embed {
 body.embed .data-table {
   margin-top: 0;
 }
+
+/* Why a submission needs attention: a failing check's output, verbatim. */
+.submission-attention {
+  white-space: pre-wrap;
+  overflow-x: auto;
+  max-height: 24rem;
+  padding: 0.75rem;
+  font-size: 0.85rem;
+  background: #f6f3ee;
+  border: 1px solid #e0dbd2;
+}

@@ -1,9 +1,15 @@
 {
   "name": "cocodb",
-  "description": "The CoCo player database and ratings. postdeploy tells Baxter the official ratings changed once the new container is live (the release phase runs before it takes traffic, so Baxter would read the old feed); notify_baxter pings only when the feed differs from what Baxter was last told, and never fails the deploy. See ../baxter/plans/PLAN_RATINGS_INTERCHANGE.md.",
+  "description": "The CoCo player database and ratings. postdeploy runs once the new container is live (the release phase runs before it takes traffic): advance_submissions first, because a merged submission's deploy is when it becomes rated and the next one in the queue can start; then notify_baxter, which tells Baxter the official ratings changed (only if the feed differs from what Baxter was last told) so it syncs at once. Neither ever fails the deploy. The cron entry catches what no deploy announces (a failing check, a pull request gone dirty) every ten minutes; without the GitHub App configured it does nothing. See ../baxter/plans/PLAN_RATINGS_INTERCHANGE.md and web/submissions/flow.py.",
   "scripts": {
     "dokku": {
-      "postdeploy": "python web/manage.py notify_baxter"
+      "postdeploy": "python web/manage.py advance_submissions; python web/manage.py notify_baxter"
     }
-  }
+  },
+  "cron": [
+    {
+      "command": "python web/manage.py advance_submissions",
+      "schedule": "*/10 * * * *"
+    }
+  ]
 }

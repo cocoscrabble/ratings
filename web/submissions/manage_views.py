@@ -28,7 +28,9 @@ from coco_ratings.identity import canonical_player_number
 
 from submissions.document import parse
 from submissions.dryrun import dry_run, next_numbers, numbers_in_use, prepare
+from submissions.flow import advance, retry, withdraw
 from submissions.models import Submission
+from submissions.repo import RepoError, configured_writer
 
 FILENAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
@@ -43,6 +45,13 @@ def refresh_rated(submissions):
     from ratings.models import Tournament
 
     for s in submissions:
+        if s.status == Submission.RATED and s.withdraw_pr_number:
+            # Withdrawn once the deployed build no longer carries any of it.
+            names = list(s.dry_run.get("filenames", {}).values())
+            if not Tournament.objects.filter(filename__in=names).exists():
+                s.status = Submission.WITHDRAWN
+                s.save(update_fields=["status"])
+            continue
         if s.status != Submission.APPROVED:
             continue
         wanted = {
@@ -130,10 +139,12 @@ def manage_submission(request, pk):
     waiting = submission.status == Submission.AWAITING_SIGNOFF
 
     if request.method == "POST":
+        action = request.POST.get("action")
+        if action in ("retry", "withdraw"):
+            return _after_approval(request, submission, action)
         if not waiting:
             messages.error(request, "This submission is no longer awaiting sign-off.")
             return redirect("manage_submission", pk=pk)
-        action = request.POST.get("action")
         if action == "reject":
             return _reject(request, submission)
         decisions, errors = _decisions_from(request, submission)
@@ -194,6 +205,12 @@ def manage_submission(request, pk):
             # "new player" preselected, and the posted form is what approval
             # reads (and checks), so a Save first would be busywork.
             "can_approve": waiting and run.get("ok"),
+            "automatic": configured_writer() is not None,
+            "ahead": Submission.objects.filter(
+                status=Submission.APPROVED, reviewed_at__lt=submission.reviewed_at
+            ).exclude(merged_sha__gt="").count()
+            if submission.reviewed_at and not submission.pr_number
+            else 0,
         },
     )
 
@@ -242,10 +259,49 @@ def _approve(request, submission):
         submission.reviewed_by = request.user
         submission.reviewed_at = timezone.now()
         submission.save()
-    messages.success(
-        request,
-        "Approved. Download the files and commit them to the ratings repository.",
-    )
+    if configured_writer() is None:
+        messages.success(
+            request,
+            "Approved. Download the files and commit them to the ratings repository.",
+        )
+    else:
+        for line in advance():
+            if line.startswith("GitHub:"):
+                messages.error(request, f"{line} It will be retried shortly.")
+        messages.success(
+            request,
+            "Approved. It is being committed automatically and merges itself once "
+            "the checks pass; this page follows it.",
+        )
+    return redirect("manage_submission", pk=submission.pk)
+
+
+def _after_approval(request, submission, action):
+    """Retry a submission that needs attention, or withdraw a rated one."""
+    try:
+        if action == "retry" and submission.status == Submission.NEEDS_ATTENTION:
+            retry(submission)
+            messages.success(request, "Rebuilt on the current main; it will merge once the checks pass.")
+        elif action == "withdraw" and submission.status in (
+            Submission.RATED, Submission.NEEDS_ATTENTION
+        ):
+            if submission.status == Submission.NEEDS_ATTENTION and submission.pr_number:
+                # Never merged: closing its change is the whole withdrawal.
+                configured_writer().close_change(submission.pr_number)
+                submission.status = Submission.WITHDRAWN
+                submission.save()
+                messages.success(request, "Withdrawn; its pull request is closed.")
+            else:
+                withdraw(submission)
+                messages.success(
+                    request,
+                    "Withdrawal proposed; it merges itself once the checks pass, and "
+                    "the tournament leaves the ratings when that deploys.",
+                )
+        else:
+            messages.error(request, "That is not possible in this submission's state.")
+    except RepoError as exc:
+        messages.error(request, str(exc))
     return redirect("manage_submission", pk=submission.pk)
 
 

@@ -22,7 +22,38 @@
 {% endif %}
 {% if submission.reject_reason %}<p><strong>Returned:</strong> {{ submission.reject_reason }}</p>{% endif %}
 
-{% if submission.status == "approved" or submission.status == "rated" %}
+{% if automatic and submission.status != "awaiting_signoff" and submission.status != "rejected" and submission.status != "superseded" %}
+<h2>Into the ratings</h2>
+<p>
+{% if submission.status == "approved" and not submission.pr_number %}
+  Approved; waiting its turn{% if ahead %} behind {{ ahead }} other submission{{ ahead|pluralize }}{% endif %}.
+{% elif submission.status == "approved" and not submission.merged_sha %}
+  Committed as <a href="{{ submission.pr_url }}">pull request #{{ submission.pr_number }}</a>; it merges
+  itself once the checks pass, and then deploys.
+{% elif submission.status == "approved" %}
+  Merged; it is rated once the deploy finishes.
+{% elif submission.status == "rated" %}
+  Rated: in the published ratings.
+  {% if submission.withdraw_pr_number %}Withdrawal in progress
+  (<a href="{{ submission.withdraw_pr_url }}">#{{ submission.withdraw_pr_number }}</a>).{% endif %}
+{% elif submission.status == "withdrawn" %}
+  Withdrawn.
+{% elif submission.status == "needs_attention" %}
+  <strong>Needs attention.</strong> Its change{% if submission.pr_number %}
+  (<a href="{{ submission.pr_url }}">#{{ submission.pr_number }}</a>){% endif %} will not merge as it is.
+{% endif %}
+</p>
+{% if submission.attention %}<pre class="submission-attention">{{ submission.attention }}</pre>{% endif %}
+{% if submission.status == "needs_attention" or submission.status == "rated" and not submission.withdraw_pr_number %}
+<form method="post" class="manage-actions">
+  {% csrf_token %}
+  {% if submission.status == "needs_attention" %}
+  <button type="submit" name="action" value="retry" class="coco-button">Retry on the current main</button>
+  {% endif %}
+  <button type="submit" name="action" value="withdraw" class="coco-button">Withdraw this tournament</button>
+</form>
+{% endif %}
+{% elif submission.status == "approved" or submission.status == "rated" %}
 <p class="roster-downloads">
   <a class="coco-button" href="{% url 'manage_submission_files' submission.pk %}">Download the files to commit</a>
 </p>
