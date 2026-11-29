@@ -234,7 +234,13 @@ class GitHubAppWriter:
         return ChangeState(OPEN)
 
     def _describe_failure(self, run):
-        lines = [f"The {run.get('name')} check {run.get('conclusion')}."]
+        said = {
+            "failure": "failed",
+            "cancelled": "was cancelled",
+            "timed_out": "timed out",
+            "action_required": "needs action on GitHub",
+        }.get(run.get("conclusion"), run.get("conclusion"))
+        lines = [f"The {run.get('name')} check {said}."]
         output = run.get("output") or {}
         for part in (output.get("title"), output.get("summary")):
             if part:

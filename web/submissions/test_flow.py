@@ -316,6 +316,7 @@ class GitHubAppWriterTests(TestCase):
                 state = w.change_state(9)
                 self.assertEqual(state.kind, kind)
                 if kind == FAILING:
+                    self.assertTrue(state.detail.startswith("The test check failed."))
                     self.assertIn("2 failed", state.detail)
                     self.assertIn("FAILED test_x", state.detail)
                     self.assertIn("https://gh/run/3", state.detail)
