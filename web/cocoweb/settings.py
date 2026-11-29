@@ -41,6 +41,11 @@ ROSTER_API_TOKEN = os.environ.get("ROSTER_API_TOKEN", "")
 # rating). Separate from the roster's read token, so the credential that can
 # queue work for staff is not the one every poll carries. Unset disables it.
 SUBMISSION_API_TOKEN = os.environ.get("SUBMISSION_API_TOKEN", "")
+# Where to tell Baxter the official ratings changed, so it syncs at once
+# instead of on its next hourly run (submissions.notify, run from app.json's
+# postdeploy). Both unset disables it; Baxter's hourly sync still catches up.
+BAXTER_SYNC_URL = os.environ.get("BAXTER_SYNC_URL", "")
+SYNC_TRIGGER_TOKEN = os.environ.get("SYNC_TRIGGER_TOKEN", "")
 CSRF_TRUSTED_ORIGINS = [
     o for o in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",") if o
 ]

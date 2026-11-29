@@ -89,3 +89,25 @@ class Submission(models.Model):
             guest: self.reserved_numbers.get(guest) if choice == "new" else choice
             for guest, choice in guests.items()
         }
+
+
+class BaxterNotification(models.Model):
+    """One attempt to tell Baxter the official-ratings feed changed.
+
+    Kept so the next deploy knows what Baxter was last told (``feed_etag`` of
+    the last successful one) and pings only when the feed is different, and so
+    a failure is visible somewhere. Persistent for the same reason as a
+    submission: no file reproduces it, so build_db never touches it.
+    """
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    feed_etag = models.CharField(max_length=80)
+    ok = models.BooleanField(default=False)
+    # Baxter's one-line account of the sync it ran, or why it was not reached.
+    detail = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{'Told' if self.ok else 'Failed to tell'} Baxter at {self.created_at}"

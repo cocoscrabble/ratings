@@ -322,3 +322,69 @@ class SignOffTests(TestCase):
         self.post(action="approve", **{"guest-T-1": "new"})
         self.submission.refresh_from_db()
         self.assertEqual(self.submission.status, Submission.REJECTED)
+
+
+@override_settings(
+    BAXTER_SYNC_URL="https://baxter.example/api/sync/", SYNC_TRIGGER_TOKEN="t"
+)
+class NotifyBaxterTests(TestCase):
+    """After a deploy, ping Baxter to sync, but only when the feed changed."""
+
+    def ping(self, answer=b'{"ok": true, "summary": "Official ratings: 1 division changed."}',
+             error=None):
+        from unittest import mock
+
+        from submissions.notify import notify_baxter
+
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.return_value = answer
+        with mock.patch(
+            "submissions.notify.urllib.request.urlopen",
+            side_effect=error, return_value=response,
+        ) as urlopen:
+            line = notify_baxter()
+        return line, urlopen
+
+    def test_a_changed_feed_pings_with_the_token(self):
+        line, urlopen = self.ping()
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "https://baxter.example/api/sync/")
+        self.assertEqual(request.get_header("Authorization"), "Bearer t")
+        self.assertIn("1 division changed", line)
+        from submissions.models import BaxterNotification
+
+        self.assertTrue(BaxterNotification.objects.get().ok)
+
+    def test_an_unchanged_feed_does_not(self):
+        self.ping()
+        line, urlopen = self.ping()
+        urlopen.assert_not_called()
+        self.assertIn("unchanged", line)
+
+    def test_a_failure_is_recorded_and_retried_next_time(self):
+        import urllib.error
+
+        line, _ = self.ping(error=urllib.error.URLError("refused"))
+        self.assertIn("Could not reach Baxter", line)
+        # Nothing successful yet, so the next deploy tries again.
+        _, urlopen = self.ping()
+        urlopen.assert_called_once()
+
+    @override_settings(BAXTER_SYNC_URL="")
+    def test_unconfigured_is_a_no_op(self):
+        line, urlopen = self.ping()
+        urlopen.assert_not_called()
+        self.assertIn("Not configured", line)
+
+    def test_the_command_never_fails_the_deploy(self):
+        import io
+        import urllib.error
+        from unittest import mock
+
+        out = io.StringIO()
+        with mock.patch(
+            "submissions.notify.urllib.request.urlopen",
+            side_effect=urllib.error.URLError("down"),
+        ):
+            call_command("notify_baxter", stdout=out)  # raises nothing
+        self.assertIn("Failed", out.getvalue())

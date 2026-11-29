@@ -1,0 +1,9 @@
+{
+  "name": "cocodb",
+  "description": "The CoCo player database and ratings. postdeploy tells Baxter the official ratings changed once the new container is live (the release phase runs before it takes traffic, so Baxter would read the old feed); notify_baxter pings only when the feed differs from what Baxter was last told, and never fails the deploy. See ../baxter/plans/PLAN_RATINGS_INTERCHANGE.md.",
+  "scripts": {
+    "dokku": {
+      "postdeploy": "python web/manage.py notify_baxter"
+    }
+  }
+}
