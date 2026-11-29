@@ -344,3 +344,159 @@ class GitHubAppWriterTests(TestCase):
         })
         self.assertEqual(w.read_file("data/x.csv"), "a,b\n")
         self.assertIsNone(w.read_file("data/missing.csv"))
+
+
+class CorrectionTests(FlowFixture):
+    """A tournament corrected after it was signed off (phase 5)."""
+
+    WRITE = "w"
+
+    def post(self, doc):
+        import json
+
+        from django.test import override_settings
+
+        with override_settings(SUBMISSION_API_TOKEN=self.WRITE):
+            return self.client.post(
+                reverse("submissions_api:submit"), data=json.dumps(doc),
+                content_type="application/json",
+                headers={"Authorization": f"Bearer {self.WRITE}"},
+            ).json()
+
+    def corrected_document(self):
+        doc = document(name="Test Open")
+        doc["source"]["tournament"] = "t_test0001"
+        doc["divisions"][0]["division"] = "d_test0001"
+        doc["divisions"][0]["games"][0]["winner_score"] = 470  # was 450
+        doc["note"] = "Round 1 score was mistyped: 470, not 450."
+        return doc
+
+    def test_a_resubmission_after_rating_is_a_correction(self):
+        original = self.approved()
+        original.status = Submission.RATED
+        original.save()
+        body = self.post(self.corrected_document())
+        fix = Submission.objects.get(pk=body["id"])
+        self.assertTrue(fix.is_correction)
+        self.assertEqual(fix.supersedes, original)
+        self.assertEqual(fix.status, Submission.AWAITING_SIGNOFF)
+        # Same filenames: its files replace the original's.
+        self.assertEqual(fix.decisions["filenames"], original.dry_run["filenames"])
+        self.assertEqual(fix.dry_run["filenames"], original.dry_run["filenames"])
+        self.assertEqual(fix.decisions["amendment"], "Round 1 score was mistyped: 470, not 450.")
+        self.assertEqual(fix.reserved_numbers, original.reserved_numbers)
+        # The original stays rated until the correction is.
+        original.refresh_from_db()
+        self.assertEqual(original.status, Submission.RATED)
+
+    def test_the_change_list(self):
+        from submissions.manage_views import game_changes
+
+        before = document(name="Test Open")
+        after = self.corrected_document()
+        after["divisions"][0]["games"].pop()  # a bye removed
+        changes = game_changes(before, after)
+        (lines,) = changes.values()
+        self.assertIn("changed round 1: Alec Sjöholm 450 – 400 Charles Reinke → "
+                      "Alec Sjöholm 470 – 400 Charles Reinke", lines)
+        self.assertTrue(any(line.startswith("removed round 2") for line in lines))
+
+    def test_approving_a_correction_keeps_the_guests_numbers(self):
+        original = self.approved()
+        original.status = Submission.RATED
+        original.save()
+        fix = Submission.objects.get(pk=self.post(self.corrected_document())["id"])
+        self.client.force_login(self.staff)
+        self.client.post(
+            reverse("manage_submission", args=[fix.pk]),
+            {"action": "approve", "guest-T-1": "new"},
+        )
+        fix.refresh_from_db()
+        self.assertEqual(fix.status, Submission.APPROVED)
+        self.assertEqual(fix.reserved_numbers, original.reserved_numbers)
+        self.assertEqual(fix.id_map, original.id_map)
+
+    def test_a_rated_correction_supersedes_the_original(self):
+        from unittest import mock
+
+        from submissions.manage_views import refresh_rated
+
+        original = self.approved()
+        original.status = Submission.RATED
+        original.save()
+        fix = Submission.objects.get(pk=self.post(self.corrected_document())["id"])
+        fix.status = Submission.APPROVED
+        fix.expected_sha256 = {"test-open-20261122": "f" * 64}
+        fix.save()
+        Tournament.objects.create(
+            filename="test-open-20261122", date=date(2026, 11, 22),
+            source="baxter:d_test0001",
+        )
+        with mock.patch("ratings.feed.results_sha256", return_value="f" * 64):
+            refresh_rated([fix])
+        original.refresh_from_db()
+        self.assertEqual((fix.status, original.status), (Submission.RATED, Submission.SUPERSEDED))
+
+
+class OverlayTests(FlowFixture):
+    """overlay(): the one place a submission meets a repository."""
+
+    def reader(self, files):
+        return lambda path: files.get(path)
+
+    def test_rows_already_there_are_not_added_again(self):
+        from submissions.dryrun import prepare
+        from submissions.overlay import overlay
+
+        s = self.approved()
+        _, _, _, _, rendered = prepare(s)
+        repo = FakeRepo().files
+        first = overlay(self.reader(repo), rendered)
+        again = overlay(self.reader({**repo, **first}), rendered)
+        for name in ("tournaments.csv", "sources.csv", "players.csv"):
+            self.assertEqual(again[f"data/{name}"], first[f"data/{name}"], name)
+
+    def test_a_frozen_correction_carries_an_amendment(self):
+        import json
+
+        from submissions.dryrun import prepare
+        from submissions.overlay import MANIFEST, overlay, sha256
+
+        s = self.approved()
+        _, _, _, _, rendered = prepare(s)
+        fn = "test-open-20261122"
+        manifest = {"through": fn, "frozen": [{"filename": fn, "results_sha256": "0" * 64}],
+                    "amendments": [], "late_additions": []}
+        repo = {**FakeRepo().files, MANIFEST: json.dumps(manifest, indent=1) + "\n"}
+        files = overlay(self.reader(repo), rendered, "Score mistyped")
+        written = json.loads(files[MANIFEST])
+        (amendment,) = written["amendments"]
+        self.assertEqual(amendment["filename"], fn)
+        self.assertEqual(amendment["results_sha256"],
+                         sha256(rendered.files[f"results/{fn}-results.csv"]))
+        self.assertEqual(amendment["reason"], "Score mistyped")
+        # The milestone's own format, so the diff is only the new entry.
+        self.assertEqual(files[MANIFEST], json.dumps(written, indent=1) + "\n")
+
+    def test_no_amendment_when_the_file_is_what_was_frozen(self):
+        import json
+
+        from submissions.dryrun import prepare
+        from submissions.overlay import MANIFEST, overlay, sha256
+
+        s = self.approved()
+        _, _, _, _, rendered = prepare(s)
+        fn = "test-open-20261122"
+        digest = sha256(rendered.files[f"results/{fn}-results.csv"])
+        manifest = {"frozen": [{"filename": fn, "results_sha256": digest}], "amendments": []}
+        repo = {**FakeRepo().files, MANIFEST: json.dumps(manifest, indent=1) + "\n"}
+        files = overlay(self.reader(repo), rendered, "x")
+        self.assertEqual(json.loads(files[MANIFEST])["amendments"], [])
+
+    def test_not_frozen_leaves_the_manifest_alone(self):
+        from submissions.dryrun import prepare
+        from submissions.overlay import MANIFEST, overlay
+
+        s = self.approved()
+        _, _, _, _, rendered = prepare(s)
+        self.assertNotIn(MANIFEST, overlay(self.reader(FakeRepo().files), rendered))

@@ -22,7 +22,6 @@ each approval and on the sign-off pages so staff see progress without waiting.
 """
 
 import csv
-import io
 
 from django.conf import settings
 from django.db import transaction
@@ -32,55 +31,18 @@ from coco_ratings import paths
 from coco_ratings.milestone import Milestone
 
 from submissions.dryrun import prepare
+from submissions.overlay import overlay
 from submissions.models import Submission
 from submissions.repo import CLOSED, DIRTY, FAILING, MERGED, RepoError, configured_writer
-
-DATA_FILES = ("tournaments.csv", "sources.csv", "players.csv")
-
-
-def _append(text, rows, header=None):
-    if not text and header:
-        text = header + "\n"
-    if not rows:
-        return text
-    out = io.StringIO()
-    out.write(text)
-    if text and not text.endswith("\n"):
-        out.write("\n")
-    csv.writer(out, lineterminator="\n").writerows(rows)
-    return out.getvalue()
-
-
-def _rows(text):
-    return list(csv.reader(io.StringIO(text or "")))
-
 
 def files_for(writer, submission):
     """The submission's files, laid over the repository's current main.
 
-    Rows already on main (this is a rebuild after a partial earlier attempt,
-    or someone committed part of it by hand) are not added twice.
+    Rows already on main (a correction's, or a rebuilt PR's) are not added
+    twice; a frozen tournament gets its milestone amendment (``overlay``).
     """
     _, _, _, _, rendered = prepare(submission)
-    files = dict(rendered.files)
-
-    current = {name: writer.read_file(f"data/{name}") or "" for name in DATA_FILES}
-    listed = {r[5] for r in _rows(current["tournaments.csv"])[1:] if len(r) > 5}
-    linked = {r[0] for r in _rows(current["sources.csv"])[1:] if r}
-    numbers = {r[1].strip() for r in _rows(current["players.csv"])[1:] if len(r) > 1}
-
-    files["data/tournaments.csv"] = _append(
-        current["tournaments.csv"], [r for r in rendered.tournament_rows if r[5] not in listed]
-    )
-    files["data/sources.csv"] = _append(
-        current["sources.csv"],
-        [r for r in rendered.source_rows if r[0] not in linked],
-        header="Filename,Source",
-    )
-    files["data/players.csv"] = _append(
-        current["players.csv"], [r for r in rendered.player_rows if r[1] not in numbers]
-    )
-    return files
+    return overlay(writer.read_file, rendered, submission.decisions.get("amendment"))
 
 
 def _link(submission):

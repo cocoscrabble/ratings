@@ -43,11 +43,15 @@ class Submission(models.Model):
     # sha256 of the canonical document: re-posting the same thing returns the
     # existing submission instead of queueing a duplicate.
     document_sha256 = models.CharField(max_length=64, unique=True)
-    # An earlier submission of the same tournament this one corrects.
+    # An earlier submission of the same tournament this one replaces: one
+    # still awaiting sign-off (simply replaced), or one approved or rated
+    # (``is_correction``: its files are replaced in place, keeping its
+    # filenames, and a frozen one needs a milestone amendment).
     supersedes = models.ForeignKey(
         "self", null=True, blank=True, on_delete=models.SET_NULL,
         related_name="superseded_by",
     )
+    is_correction = models.BooleanField(default=False)
 
     status = models.CharField(max_length=20, choices=STATUSES, default=AWAITING_SIGNOFF)
 
@@ -78,6 +82,10 @@ class Submission(models.Model):
     pr_number = models.IntegerField(null=True, blank=True)
     pr_url = models.URLField(blank=True)
     merged_sha = models.CharField(max_length=40, blank=True)
+    # sha256 of each results file as approved, by filename: how "rated" is
+    # recognised (the deployed file has this content), which is the only test
+    # that works for a correction, whose filename was there all along.
+    expected_sha256 = models.JSONField(default=dict, blank=True)
     # Why it needs attention: the failing check's output, or what happened.
     attention = models.TextField(blank=True)
     # The change that takes it out again (Withdraw), once asked for.

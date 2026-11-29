@@ -85,17 +85,41 @@ def submit(request):
             document=doc,
             document_sha256=sha,
         )
-        # A resubmission of a tournament still waiting for sign-off replaces it:
-        # staff should only ever be asked about the latest version.
-        waiting = Submission.objects.select_for_update().filter(
-            source_tournament=parsed.tournament_id,
-            status=Submission.AWAITING_SIGNOFF,
+        previous = (
+            Submission.objects.select_for_update()
+            .filter(
+                source_tournament=parsed.tournament_id,
+                status__in=(
+                    Submission.AWAITING_SIGNOFF,
+                    Submission.APPROVED,
+                    Submission.NEEDS_ATTENTION,
+                    Submission.RATED,
+                ),
+            )
+            .order_by("-received_at")
+            .first()
         )
-        previous = waiting.first()
-        if previous is not None:
+        if previous is not None and previous.status == Submission.AWAITING_SIGNOFF:
+            # Not yet signed off: simply replaced, so staff are only ever asked
+            # about the latest version. Their draft decisions carry over.
             submission.supersedes = previous
             submission.decisions = previous.decisions
-            waiting.update(status=Submission.SUPERSEDED)
+            submission.is_correction = previous.is_correction
+            previous.status = Submission.SUPERSEDED
+            previous.save(update_fields=["status"])
+        elif previous is not None:
+            # Already approved or rated: this is a *correction*. It keeps the
+            # predecessor's filenames and order (its files are replaced, never
+            # added a second time) and its guests' numbers. The predecessor is
+            # superseded only once the correction is rated.
+            submission.supersedes = previous
+            submission.is_correction = True
+            submission.decisions = {
+                **previous.decisions,
+                "filenames": previous.dry_run.get("filenames", {}),
+                "amendment": str(doc.get("note") or "").strip(),
+            }
+            submission.reserved_numbers = previous.reserved_numbers
         dry_run(submission)
         submission.save()
 

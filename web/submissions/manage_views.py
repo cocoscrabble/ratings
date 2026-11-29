@@ -11,7 +11,6 @@ In this phase approval hands staff the files to commit (``submission_files``);
 phase 4 replaces that with a pull request the bot opens and merges.
 """
 
-import csv
 import io
 import re
 import zipfile
@@ -23,13 +22,13 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
 from accounts.decorators import staff_required
-from coco_ratings import paths
 from coco_ratings.identity import canonical_player_number
 
 from submissions.document import parse
 from submissions.dryrun import dry_run, next_numbers, numbers_in_use, prepare
 from submissions.flow import advance, retry, withdraw
 from submissions.models import Submission
+from submissions.overlay import deployed_reader, overlay, results_files, sha256
 from submissions.repo import RepoError, configured_writer
 
 FILENAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -39,9 +38,15 @@ def refresh_rated(submissions):
     """Mark approved submissions rated once the deployed build carries them.
 
     Rated means every division's filename is in the ratings projection, linked
-    to that division (its ``source``). Deployed state is the only evidence:
+    to that division (its ``source``), and, when the approval recorded them,
+    that each deployed results file has the content approved
+    (``expected_sha256``). The content test is what a correction needs: its
+    filename was deployed all along. Deployed state is the only evidence:
     nothing tells cocodb when a commit merged, and it does not need telling.
+
+    A rated correction supersedes what it corrected.
     """
+    from ratings.feed import results_sha256
     from ratings.models import Tournament
 
     for s in submissions:
@@ -63,9 +68,22 @@ def refresh_rated(submissions):
                 "filename", "source"
             )
         )
-        if wanted and found == wanted:
-            s.status = Submission.RATED
-            s.save(update_fields=["status"])
+        if not wanted or found != wanted:
+            continue
+        if s.expected_sha256 and any(
+            results_sha256(fn) != digest for fn, digest in s.expected_sha256.items()
+        ):
+            continue
+        s.status = Submission.RATED
+        s.save(update_fields=["status"])
+        earlier = s.supersedes
+        while earlier is not None:
+            if earlier.status in (
+                Submission.APPROVED, Submission.RATED, Submission.NEEDS_ATTENTION
+            ):
+                earlier.status = Submission.SUPERSEDED
+                earlier.save(update_fields=["status"])
+            earlier = earlier.supersedes
 
 
 @staff_required
@@ -110,9 +128,12 @@ def _decisions_from(request, submission):
         guests[guest] = choice
 
     filenames, order = {}, {}
+    if submission.is_correction:
+        # A correction replaces the files it corrects: same names, always.
+        filenames = dict(submission.decisions.get("filenames", {}))
     for division in parsed.divisions:
         fn = request.POST.get(f"filename-{division.public_id}", "").strip()
-        if fn:
+        if fn and not submission.is_correction:
             if not FILENAME.match(fn):
                 errors.append(
                     f"{division.name}: filename {fn!r} may only use lowercase letters, "
@@ -124,7 +145,53 @@ def _decisions_from(request, submission):
             if not o.isdigit():
                 errors.append(f"{division.name}: order {o!r} is not a whole number")
             order[division.public_id] = o
-    return {"guests": guests, "filenames": filenames, "order": order}, errors
+    decisions = {"guests": guests, "filenames": filenames, "order": order}
+    amendment = request.POST.get("amendment", "").strip()
+    if amendment or submission.decisions.get("amendment"):
+        decisions["amendment"] = amendment
+    return decisions, errors
+
+
+def game_changes(before_doc, after_doc):
+    """What a correction changes: {division name: [lines]}.
+
+    Games are matched by round and the two players; a match with different
+    scores is a change, an unmatched one an addition or a removal.
+    """
+    def games(doc):
+        out = {}
+        for d in doc.get("divisions", []):
+            names = {e["player_number"]: e["name"] for e in d.get("entrants", [])}
+            names["BYE"] = "Bye"
+            for g in d.get("games", []):
+                key = (g["round"], frozenset((g["winner"], g["loser"])))
+                scores = {g["winner"]: g["winner_score"], g["loser"]: g["loser_score"]}
+                out.setdefault(d["division"], (d.get("name", ""), {}, names))[1][key] = scores
+        return out
+
+    def show(key, scores, names):
+        rnd, pair = key
+        a, b = sorted(pair)
+        return f"round {rnd}: {names.get(a, a)} {scores[a]} – {scores[b]} {names.get(b, b)}"
+
+    before, after = games(before_doc), games(after_doc)
+    changes = {}
+    for pid, (name, now, names) in after.items():
+        _, then, old_names = before.get(pid, (name, {}, names))
+        lines = []
+        for key in sorted(set(then) | set(now), key=lambda k: (k[0], sorted(k[1]))):
+            if key not in then:
+                lines.append("added " + show(key, now[key], names))
+            elif key not in now:
+                lines.append("removed " + show(key, then[key], old_names))
+            elif then[key] != now[key]:
+                lines.append(
+                    f"changed {show(key, then[key], old_names)} → "
+                    f"{show(key, now[key], names).split(': ', 1)[1]}"
+                )
+        if lines:
+            changes[name or pid] = lines
+    return changes
 
 
 def _all_guests_decided(submission):
@@ -206,6 +273,10 @@ def manage_submission(request, pk):
             # reads (and checks), so a Save first would be busywork.
             "can_approve": waiting and run.get("ok"),
             "automatic": configured_writer() is not None,
+            "changes": game_changes(submission.supersedes.document, submission.document)
+            if submission.is_correction and submission.supersedes
+            else {},
+            "frozen": run.get("frozen", []),
             "ahead": Submission.objects.filter(
                 status=Submission.APPROVED, reviewed_at__lt=submission.reviewed_at
             ).exclude(merged_sha__gt="").count()
@@ -244,12 +315,24 @@ def _approve(request, submission):
         if not _all_guests_decided(submission):
             messages.error(request, "Decide every guest before approving.")
             return redirect("manage_submission", pk=submission.pk)
+        # A guest keeps a number once given (a correction carries its
+        # predecessor's); only guests without one get the next.
         new = [g for g, c in submission.decisions["guests"].items() if c == "new"]
-        reserved = dict(
-            zip(new, next_numbers(len(new), numbers_in_use(exclude=submission)))
-        )
-        submission.reserved_numbers = reserved
-        outcome, _ = dry_run(submission)
+        kept = {g: n for g, n in submission.reserved_numbers.items() if g in new}
+        fresh = [g for g in new if g not in kept]
+        submission.reserved_numbers = {
+            **kept,
+            **dict(zip(fresh, next_numbers(len(fresh), numbers_in_use(exclude=submission)))),
+        }
+        outcome, rendered = dry_run(submission)
+        if outcome.get("frozen") and not submission.decisions.get("amendment"):
+            messages.error(
+                request,
+                f"{', '.join(outcome['frozen'])} is frozen in the rating milestone: "
+                f"give the reason for the amendment before approving.",
+            )
+            submission.save()
+            return redirect("manage_submission", pk=submission.pk)
         if not outcome["ok"]:
             submission.reserved_numbers = {}
             submission.save()
@@ -258,6 +341,9 @@ def _approve(request, submission):
         submission.status = Submission.APPROVED
         submission.reviewed_by = request.user
         submission.reviewed_at = timezone.now()
+        submission.expected_sha256 = {
+            fn: sha256(text) for fn, text in results_files(rendered).items()
+        }
         submission.save()
     if configured_writer() is None:
         messages.success(
@@ -317,33 +403,15 @@ def submission_files(request, pk):
     if submission.status not in (Submission.APPROVED, Submission.RATED):
         raise Http404("Only an approved submission has files.")
     _, _, _, _, rendered = prepare(submission)
-
+    files = overlay(
+        deployed_reader(), rendered, submission.decisions.get("amendment")
+    )
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
-        for rel, content in rendered.files.items():
+        for rel, content in sorted(files.items()):
             z.writestr(rel, content)
-        for name, rows in (
-            ("tournaments.csv", rendered.tournament_rows),
-            ("sources.csv", rendered.source_rows),
-            ("players.csv", rendered.player_rows),
-        ):
-            path = paths.DATA_DIR / name
-            text = path.read_text(encoding="utf-8") if path.exists() else "Filename,Source\n"
-            out = io.StringIO()
-            out.write(text)
-            if rows:
-                _append_to(out, rows)
-            z.writestr(f"data/{name}", out.getvalue())
     response = HttpResponse(buffer.getvalue(), content_type="application/zip")
     response["Content-Disposition"] = (
         f'attachment; filename="submission-{submission.pk}.zip"'
     )
     return response
-
-
-def _append_to(out, rows):
-    text = out.getvalue()
-    if text and not text.endswith("\n"):
-        out.write("\n")
-    csv.writer(out, lineterminator="\n").writerows(rows)
-

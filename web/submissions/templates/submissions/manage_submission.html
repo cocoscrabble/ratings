@@ -16,7 +16,21 @@
   Status: <strong>{{ submission.get_status_display }}</strong>{% if submission.reviewed_by %}
   by {{ submission.reviewed_by }} {{ submission.reviewed_at|date:"Y-m-d H:i" }}{% endif %}.
 </p>
-{% if submission.supersedes %}
+{% if submission.is_correction %}
+<p><strong>A correction</strong> of a tournament already
+{% if submission.supersedes %}signed off as
+<a href="{% url 'manage_submission' submission.supersedes.pk %}">#{{ submission.supersedes.pk }}</a>{% else %}signed off{% endif %}.
+Its files replace that one's, under the same names.</p>
+{% if changes %}
+<h2>What changed</h2>
+{% for division, lines in changes.items %}
+<p><strong>{{ division }}</strong></p>
+<ul>{% for line in lines %}<li>{{ line }}</li>{% endfor %}</ul>
+{% endfor %}
+{% else %}
+<p><em>No game changed.</em></p>
+{% endif %}
+{% elif submission.supersedes %}
 <p>This replaces an earlier submission of the same tournament
 (<a href="{% url 'manage_submission' submission.supersedes.pk %}">#{{ submission.supersedes.pk }}</a>).</p>
 {% endif %}
@@ -113,11 +127,21 @@ Where players appear in both, the order changes their ratings. Give each divisio
 an order (1 is rated first) if it matters; blank sorts first, then by filename.</p>
 {% endif %}
 
+{% if frozen %}
+<h2>Milestone amendment</h2>
+<p><code>{{ frozen|join:", " }}</code> {{ frozen|length|pluralize:"is,are" }} frozen in the
+rating milestone. The changed results file is recorded as an amendment: its
+record (wins, losses, spread) follows the file, and its ratings stay exactly as
+published. Say why, for the record.</p>
+<p><label>Reason <input type="text" name="amendment" size="70"
+  value="{{ submission.decisions.amendment|default:'' }}" {% if not waiting %}disabled{% endif %}></label></p>
+{% endif %}
+
 {% for d in divisions %}
 <h2>{{ d.division.name|default:"Division" }}</h2>
 <p>
   <label>Filename <input type="text" name="filename-{{ d.division.public_id }}"
-    value="{{ d.filename }}" size="32" {% if not waiting %}disabled{% endif %}></label>
+    value="{{ d.filename }}" size="32" {% if not waiting or submission.is_correction %}disabled{% endif %}></label>
   {% if same_day %}
   <label>Order <input type="text" name="order-{{ d.division.public_id }}"
     value="{{ d.order }}" size="3" {% if not waiting %}disabled{% endif %}></label>

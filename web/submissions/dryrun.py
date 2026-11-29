@@ -17,7 +17,6 @@ Guests are numbered here for the preview: a decided guest gets their decision
 such, so the preview always shows the whole division.
 """
 
-import csv
 import difflib
 import json
 import os
@@ -36,6 +35,7 @@ from coco_ratings.tournaments import TournamentDB
 
 from players.models import Player
 from submissions.document import parse
+from submissions.overlay import deployed_reader, directory_reader, frozen_filenames, overlay
 from submissions.render import render
 
 # Name similarity at or above which an existing player is offered as a match
@@ -136,32 +136,18 @@ def _same_day(parsed, rendered_filenames):
     ]
 
 
-def _scratch_corpus(root, rendered):
-    """Copy the live corpus under ``root`` and lay the submission over it."""
+def _scratch_corpus(root, rendered, amendment_reason):
+    """Copy the live corpus under ``root`` and lay the submission over it,
+    exactly as the pull request will (``overlay``)."""
     for name, source in (
         ("data", paths.DATA_DIR),
         ("results", paths.RESULTS_DIR),
         ("milestone", paths.MILESTONE_DIR),
     ):
         shutil.copytree(source, root / name)
-    for rel, content in rendered.files.items():
+    read = directory_reader(root / "data", root / "results", root / "milestone")
+    for rel, content in overlay(read, rendered, amendment_reason).items():
         (root / rel).write_text(content, encoding="utf-8")
-    _append(root / "data" / "tournaments.csv", rendered.tournament_rows)
-    sources = root / "data" / "sources.csv"
-    if not sources.exists():
-        sources.write_text("Filename,Source\n")
-    _append(sources, rendered.source_rows)
-    _append(root / "data" / "players.csv", rendered.player_rows)
-
-
-def _append(path, rows):
-    if not rows:
-        return
-    text = path.read_text(encoding="utf-8")
-    with open(path, "a", newline="", encoding="utf-8") as f:
-        if text and not text.endswith("\n"):
-            f.write("\n")
-        csv.writer(f, lineterminator="\n").writerows(rows)
 
 
 def _run_worker(root, filenames):
@@ -211,7 +197,7 @@ def dry_run(submission):
     )
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        _scratch_corpus(root, rendered)
+        _scratch_corpus(root, rendered, submission.decisions.get("amendment"))
         outcome = _run_worker(root, list(rendered.filenames.values()))
 
     problems = list(outcome["problems"])
@@ -226,6 +212,9 @@ def dry_run(submission):
         "director_problems": director,
         "preview": outcome["preview"],
         "filenames": rendered.filenames,
+        # Frozen in the rating milestone: a correction of one needs an
+        # amendment, and its ratings will not move (only its record).
+        "frozen": sorted(frozen_filenames(deployed_reader()) & set(rendered.filenames.values())),
         "provisional": provisional,
         "questions": {
             "guests": [

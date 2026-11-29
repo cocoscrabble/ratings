@@ -308,12 +308,24 @@ class SignOffTests(TestCase):
 
         from ratings.models import Tournament
 
+        from unittest import mock
+
         self.post(action="approve", **{"guest-T-1": "new"})
+        self.submission.refresh_from_db()
+        approved = self.submission.expected_sha256["test-open-20261122"]
         Tournament.objects.create(
             filename="test-open-20261122", date=date(2026, 11, 22),
             source="baxter:d_test0001",
         )
-        self.client.get(reverse("manage_submissions"))
+        # Deployed under its name but with other content (what a correction
+        # looks like before it merges): not rated yet.
+        with mock.patch("ratings.feed.results_sha256", return_value="0" * 64):
+            self.client.get(reverse("manage_submissions"))
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.status, Submission.APPROVED)
+        # The approved content is deployed: rated.
+        with mock.patch("ratings.feed.results_sha256", return_value=approved):
+            self.client.get(reverse("manage_submissions"))
         self.submission.refresh_from_db()
         self.assertEqual(self.submission.status, Submission.RATED)
 
