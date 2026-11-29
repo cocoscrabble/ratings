@@ -1,0 +1,29 @@
+{% extends "players/manage_base.html" %}
+
+{% block title %}Submissions — CocoDB Admin{% endblock %}
+
+{% block content %}
+<h1>Submissions</h1>
+
+<p>Tournaments directors have submitted for rating from Baxter.
+{% if waiting %}<strong>{{ waiting }} waiting for sign-off.</strong>{% else %}Nothing is waiting for sign-off.{% endif %}</p>
+
+{% if submissions %}
+<table class="manage-table">
+  <thead>
+    <tr><th>Received</th><th>Tournament</th><th>Date</th><th>Submitted by</th><th>Status</th></tr>
+  </thead>
+  <tbody>
+  {% for s in submissions %}
+    <tr>
+      <td>{{ s.received_at|date:"Y-m-d H:i" }}</td>
+      <td><a href="{% url 'manage_submission' s.pk %}">{{ s.document.tournament.name }}</a></td>
+      <td>{{ s.document.tournament.start_date }}</td>
+      <td>{{ s.submitted_by }}</td>
+      <td>{{ s.get_status_display }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

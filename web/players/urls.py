@@ -4,6 +4,7 @@ from django.urls import path
 from accounts.forms import StaffAuthenticationForm
 
 from ratings import views as ratings_views
+from submissions import manage_views as submission_views
 
 from . import views
 
@@ -54,5 +55,23 @@ urlpatterns = [
         "manage/roster/download/csv/",
         ratings_views.roster_snapshot_csv,
         name="manage_roster_download_csv",
+    ),
+    # Tournaments Baxter submitted for rating, and the sign-off. Declared here,
+    # like the roster download, so ManageAccessTest covers their staff gate;
+    # the views live in the submissions app, which owns the data.
+    path(
+        "manage/submissions/",
+        submission_views.manage_submissions,
+        name="manage_submissions",
+    ),
+    path(
+        "manage/submissions/<int:pk>/",
+        submission_views.manage_submission,
+        name="manage_submission",
+    ),
+    path(
+        "manage/submissions/<int:pk>/files.zip",
+        submission_views.submission_files,
+        name="manage_submission_files",
     ),
 ]

@@ -195,3 +195,130 @@ class SubmitApiTests(TestCase):
         self.assertEqual(submission.id_map, {"T-1": "0301"})
         submission.decisions = {"guests": {"T-1": "0157"}}
         self.assertEqual(submission.id_map, {"T-1": "0157"})
+
+
+class SignOffTests(TestCase):
+    """The staff sign-off at /manage/submissions/<id>/."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from accounts.models import User
+
+        call_command("import_csv", "--current", str(paths.PLAYERS_CSV), verbosity=0)
+        cls.staff = User.objects.create_user(
+            username="staff", password="pw-staff-1234", is_staff=True
+        )
+
+    def setUp(self):
+        from submissions.dryrun import dry_run
+        from submissions.views import document_sha256
+
+        doc = document()
+        self.submission = Submission(
+            source_tournament="t_test0001", document=doc,
+            document_sha256=document_sha256(doc),
+        )
+        dry_run(self.submission)
+        self.submission.save()
+        self.client.force_login(self.staff)
+        self.url = reverse("manage_submission", args=[self.submission.pk])
+
+    def post(self, **data):
+        return self.client.post(self.url, data, follow=True)
+
+    def test_the_page_shows_the_questions_and_the_preview(self):
+        response = self.client.get(self.url)
+        self.assertContains(response, "Newcomer Person")
+        self.assertContains(response, "test-open-20261122")
+        self.assertContains(response, "Alec Sjöholm")
+        self.assertTrue(response.context["can_approve"])
+
+    def test_approving_a_new_player_reserves_the_next_number(self):
+        self.post(action="approve", **{"guest-T-1": "new"})
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.status, Submission.APPROVED)
+        self.assertEqual(self.submission.reviewed_by, self.staff)
+        number = self.submission.reserved_numbers["T-1"]
+        self.assertEqual(self.submission.id_map, {"T-1": number})
+        # The files use the reserved number, which is now taken.
+        from submissions.dryrun import numbers_in_use
+
+        self.assertIn(number, numbers_in_use())
+
+    def test_a_guest_who_is_an_existing_player(self):
+        self.post(action="approve", **{"guest-T-1": "other", "guest-T-1-number": "4"})
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.status, Submission.APPROVED)
+        self.assertEqual(self.submission.id_map, {"T-1": "0004"})
+        self.assertEqual(self.submission.reserved_numbers, {})
+
+    def test_a_guest_cannot_be_someone_already_entered(self):
+        response = self.post(
+            action="approve", **{"guest-T-1": "other", "guest-T-1-number": "157"}
+        )
+        self.assertContains(response, "0157 is already entered")
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.status, Submission.AWAITING_SIGNOFF)
+
+    def test_an_undecided_guest_blocks_approval(self):
+        self.post(action="approve")
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.status, Submission.AWAITING_SIGNOFF)
+
+    def test_returning_it_needs_a_reason(self):
+        self.post(action="reject")
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.status, Submission.AWAITING_SIGNOFF)
+        self.post(action="reject", reason="Round 3 is missing")
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.status, Submission.REJECTED)
+        self.assertEqual(self.submission.reject_reason, "Round 3 is missing")
+
+    def test_saving_a_filename_reruns_with_it(self):
+        self.post(action="save", **{"guest-T-1": "new", "filename-d_test0001": "testopen-2026"})
+        self.submission.refresh_from_db()
+        self.assertIn("testopen-2026", self.submission.dry_run["preview"])
+
+    def test_a_bad_filename_is_refused(self):
+        self.post(action="save", **{"filename-d_test0001": "Test Open!"})
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.decisions, {})
+
+    def test_the_files_to_commit(self):
+        import io
+        import zipfile
+
+        self.post(action="approve", **{"guest-T-1": "new"})
+        self.submission.refresh_from_db()
+        number = self.submission.reserved_numbers["T-1"]
+        response = self.client.get(
+            reverse("manage_submission_files", args=[self.submission.pk])
+        )
+        z = zipfile.ZipFile(io.BytesIO(response.content))
+        names = set(z.namelist())
+        self.assertIn("results/test-open-20261122-results.csv", names)
+        players = z.read("data/players.csv").decode()
+        self.assertTrue(players.endswith(f"Newcomer Person,{int(number)}\n"))
+        self.assertIn("test-open-20261122,baxter:d_test0001", z.read("data/sources.csv").decode())
+        live = Path(paths.TOURNAMENTS_CSV).read_text()
+        self.assertTrue(z.read("data/tournaments.csv").decode().startswith(live))
+
+    def test_it_is_rated_once_the_deploy_carries_it(self):
+        from datetime import date
+
+        from ratings.models import Tournament
+
+        self.post(action="approve", **{"guest-T-1": "new"})
+        Tournament.objects.create(
+            filename="test-open-20261122", date=date(2026, 11, 22),
+            source="baxter:d_test0001",
+        )
+        self.client.get(reverse("manage_submissions"))
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.status, Submission.RATED)
+
+    def test_nothing_changes_once_decided(self):
+        self.post(action="reject", reason="no")
+        self.post(action="approve", **{"guest-T-1": "new"})
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.status, Submission.REJECTED)

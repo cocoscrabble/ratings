@@ -25,6 +25,7 @@ MANAGE_URL_NAMES = [
     "manage_roster",
     "manage_roster_download",
     "manage_roster_download_csv",
+    "manage_submissions",
 ]
 
 
@@ -32,6 +33,19 @@ class ManageAccessTest(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.player = Player.objects.create(player_number="1", name="Ada Lovelace")
+        # An approved submission, so its sign-off page and files download are
+        # in the matrix (the download only exists once approved).
+        from submissions.models import Submission
+        from submissions.tests import document
+
+        cls.submission = Submission.objects.create(
+            source_tournament="t_test0001",
+            document=document(),
+            document_sha256="0" * 64,
+            status=Submission.APPROVED,
+            decisions={"guests": {"T-1": "new"}},
+            reserved_numbers={"T-1": "0301"},
+        )
         cls.staff = User.objects.create_user(
             username="admin", password="pw-admin-1234", is_staff=True
         )
@@ -45,6 +59,8 @@ class ManageAccessTest(TestCase):
     def manage_urls(self):
         urls = [reverse(name) for name in MANAGE_URL_NAMES]
         urls.append(reverse("manage_player_edit", args=[self.player.pk]))
+        urls.append(reverse("manage_submission", args=[self.submission.pk]))
+        urls.append(reverse("manage_submission_files", args=[self.submission.pk]))
         return urls
 
     def test_anonymous_is_redirected_to_login(self):
@@ -117,7 +133,11 @@ class ManageAccessTest(TestCase):
         from players import urls as players_urls
 
         exempt = {"manage_login", "manage_logout"}
-        covered = set(MANAGE_URL_NAMES) | {"manage_player_edit"} | exempt
+        covered = (
+            set(MANAGE_URL_NAMES)
+            | {"manage_player_edit", "manage_submission", "manage_submission_files"}
+            | exempt
+        )
         manage_names = {
             p.name
             for p in players_urls.urlpatterns

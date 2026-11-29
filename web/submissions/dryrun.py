@@ -185,16 +185,24 @@ def _run_worker(root, filenames):
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
-def dry_run(submission):
-    """Render, check and rate ``submission``; store and return the outcome."""
+def prepare(submission):
+    """``(parsed, names, numbers, provisional, rendered)`` for ``submission``.
+
+    The one place a submission becomes files, so the dry run and the download
+    staff commit can never render it differently.
+    """
     parsed = parse(submission.document)
     names = identity()
     numbers, provisional = assign_numbers(submission, parsed)
     listed = set(players_csv_numbers())
     taken = {t.filename for t in TournamentDB.read_csv().tournaments if t.filename}
-    rendered = render(
-        parsed, submission.decisions, numbers, names, listed, taken
-    )
+    rendered = render(parsed, submission.decisions, numbers, names, listed, taken)
+    return parsed, names, numbers, provisional, rendered
+
+
+def dry_run(submission):
+    """Render, check and rate ``submission``; store and return the outcome."""
+    parsed, names, numbers, provisional, rendered = prepare(submission)
 
     unknown = sorted(
         {n for n in numbers.values() if n.isdigit() and n not in names}

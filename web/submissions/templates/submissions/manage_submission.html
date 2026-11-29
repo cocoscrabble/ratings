@@ -1,0 +1,132 @@
+{% extends "players/manage_base.html" %}
+
+{% block title %}{{ parsed.name }} — Submissions — CocoDB Admin{% endblock %}
+
+{% block content %}
+<p><a href="{% url 'manage_submissions' %}">← Submissions</a></p>
+<h1>{{ parsed.name }}</h1>
+
+<p>
+  {{ parsed.start_date }}{% if parsed.end_date %} to {{ parsed.end_date }}{% endif %}
+  {% if parsed.location %} · {{ parsed.location }}{% endif %}
+  {% if parsed.director %} · directed by {{ parsed.director }}{% endif %}
+  <br>
+  Submitted {{ submission.received_at|date:"Y-m-d H:i" }}{% if submission.submitted_by %} by
+  <strong>{{ submission.submitted_by }}</strong> (Baxter){% endif %}.
+  Status: <strong>{{ submission.get_status_display }}</strong>{% if submission.reviewed_by %}
+  by {{ submission.reviewed_by }} {{ submission.reviewed_at|date:"Y-m-d H:i" }}{% endif %}.
+</p>
+{% if submission.supersedes %}
+<p>This replaces an earlier submission of the same tournament
+(<a href="{% url 'manage_submission' submission.supersedes.pk %}">#{{ submission.supersedes.pk }}</a>).</p>
+{% endif %}
+{% if submission.reject_reason %}<p><strong>Returned:</strong> {{ submission.reject_reason }}</p>{% endif %}
+
+{% if submission.status == "approved" or submission.status == "rated" %}
+<p class="roster-downloads">
+  <a class="coco-button" href="{% url 'manage_submission_files' submission.pk %}">Download the files to commit</a>
+</p>
+<p>Unzip at the root of the ratings repository and commit. It holds the results
+and ratings file for each division, and <code>data/tournaments.csv</code>,
+<code>data/sources.csv</code> and <code>data/players.csv</code> with this
+submission's rows added. Once the deploy lands, this page says <em>Rated</em>.</p>
+{% endif %}
+
+{% if problems %}
+<h2>Problems</h2>
+<p>The dry run with the current choices fails these checks. Problems with the
+games are the director's to fix in Baxter and resubmit.</p>
+<ul>{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul>
+{% endif %}
+
+<form method="post" class="manage-form">
+{% csrf_token %}
+
+{% if guest_rows %}
+<h2>New players</h2>
+<p>Players Baxter had no CoCo number for. Each is either someone already in the
+database, or a new player who gets the next number when you approve.</p>
+<table class="manage-table">
+  <thead><tr><th>Name in Baxter</th><th>Who is this?</th></tr></thead>
+  <tbody>
+  {% for g in guest_rows %}
+    <tr>
+      <td>{{ g.name }} <small>({{ g.guest }})</small></td>
+      <td>
+        {% for c in g.candidates %}
+        <label><input type="radio" name="guest-{{ g.guest }}" value="{{ c.number }}"
+          {% if g.choice == c.number %}checked{% endif %} {% if not waiting %}disabled{% endif %}>
+          {{ c.name }} ({{ c.number }}) <small>similarity {{ c.similarity }}</small></label><br>
+        {% endfor %}
+        <label><input type="radio" name="guest-{{ g.guest }}" value="new"
+          {% if g.choice == "new" or not g.choice and not g.candidates %}checked{% endif %}
+          {% if not waiting %}disabled{% endif %}>
+          A new player{% if g.reserved %}: {{ g.reserved }}{% elif g.provisional %} (previewed as {{ g.provisional }}){% endif %}</label><br>
+        <label><input type="radio" name="guest-{{ g.guest }}" value="other"
+          {% if g.other %}checked{% endif %} {% if not waiting %}disabled{% endif %}>
+          Existing player number:</label>
+        <input type="text" name="guest-{{ g.guest }}-number" value="{{ g.other }}" size="6"
+          {% if not waiting %}disabled{% endif %}>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+{% if same_day %}
+<h2>Rating order</h2>
+<p>Already listed on the same date:
+{% for t in same_day %}<code>{{ t.filename }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}.
+Where players appear in both, the order changes their ratings. Give each division
+an order (1 is rated first) if it matters; blank sorts first, then by filename.</p>
+{% endif %}
+
+{% for d in divisions %}
+<h2>{{ d.division.name|default:"Division" }}</h2>
+<p>
+  <label>Filename <input type="text" name="filename-{{ d.division.public_id }}"
+    value="{{ d.filename }}" size="32" {% if not waiting %}disabled{% endif %}></label>
+  {% if same_day %}
+  <label>Order <input type="text" name="order-{{ d.division.public_id }}"
+    value="{{ d.order }}" size="3" {% if not waiting %}disabled{% endif %}></label>
+  {% endif %}
+  <small>{{ d.division.entrants|length }} players, {{ d.games }} games</small>
+</p>
+{% if d.preview %}
+<table class="manage-table">
+  <thead><tr><th>Player</th><th>Number</th><th>W-L</th><th>Spread</th><th>Before</th><th>After</th><th>Performance</th></tr></thead>
+  <tbody>
+  {% for r in d.preview %}
+    <tr>
+      <td>{{ r.name }}</td><td>{{ r.player_number }}</td>
+      <td>{{ r.wins|floatformat:"-1" }}-{{ r.losses|floatformat:"-1" }}</td>
+      <td>{{ r.spread }}</td><td>{{ r.old_rating }}</td><td>{{ r.new_rating }}</td>
+      <td>{{ r.performance|default_if_none:"—" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p><em>No preview: the dry run did not get as far as rating.</em></p>
+{% endif %}
+{% endfor %}
+
+{% if waiting %}
+<p class="manage-actions">
+  <button type="submit" name="action" value="save" class="coco-button">Save and re-run</button>
+  <button type="submit" name="action" value="approve" class="coco-button"
+    {% if not can_approve %}disabled title="Clear the problems above first"{% endif %}>Approve</button>
+</p>
+{% endif %}
+</form>
+
+{% if waiting %}
+<form method="post" class="manage-form">
+{% csrf_token %}
+<h2>Return to the director</h2>
+<p><label>Why <input type="text" name="reason" size="60"></label>
+<button type="submit" name="action" value="reject" class="coco-button">Return</button></p>
+</form>
+{% endif %}
+{% endblock %}
