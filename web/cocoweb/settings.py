@@ -37,6 +37,10 @@ ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "*").split(",")
 # endpoint rather than opening it, so a deploy that forgets to set one fails
 # closed. There is no dev fallback for the same reason.
 ROSTER_API_TOKEN = os.environ.get("ROSTER_API_TOKEN", "")
+# Write token for POST /api/submissions/ (Baxter submitting a tournament for
+# rating). Separate from the roster's read token, so the credential that can
+# queue work for staff is not the one every poll carries. Unset disables it.
+SUBMISSION_API_TOKEN = os.environ.get("SUBMISSION_API_TOKEN", "")
 CSRF_TRUSTED_ORIGINS = [
     o for o in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",") if o
 ]
@@ -51,6 +55,7 @@ INSTALLED_APPS = [
     "accounts",
     "players",
     "ratings",
+    "submissions",
 ]
 
 MIDDLEWARE = [
