@@ -35,15 +35,21 @@ def _rows(text):
 
 
 def _append(text, rows, header=None):
+    """``text`` with ``rows`` added, in the file's own line ending.
+
+    tournaments.csv is CRLF (GitHub's web editor keeps it so); appending LF
+    rows would leave it mixed.
+    """
     if not text and header:
         text = header + "\n"
     if not rows:
         return text
-    out = io.StringIO()
+    ending = "\r\n" if "\r\n" in (text or "") else "\n"
+    out = io.StringIO(newline="")
     out.write(text)
     if text and not text.endswith("\n"):
-        out.write("\n")
-    csv.writer(out, lineterminator="\n").writerows(rows)
+        out.write(ending)
+    csv.writer(out, lineterminator=ending).writerows(rows)
     return out.getvalue()
 
 

@@ -456,6 +456,21 @@ class OverlayTests(FlowFixture):
         for name in ("tournaments.csv", "sources.csv", "players.csv"):
             self.assertEqual(again[f"data/{name}"], first[f"data/{name}"], name)
 
+    def test_a_crlf_file_stays_crlf(self):
+        # tournaments.csv is CRLF on GitHub (its web editor keeps it so).
+        from submissions.dryrun import prepare
+        from submissions.overlay import overlay
+
+        s = self.approved()
+        _, _, _, _, rendered = prepare(s)
+        repo = FakeRepo().files
+        crlf = repo["data/tournaments.csv"].replace("\n", "\r\n")
+        out = overlay(self.reader({**repo, "data/tournaments.csv": crlf}), rendered)
+        written = out["data/tournaments.csv"]
+        self.assertTrue(written.startswith(crlf))
+        self.assertIn("test-open-20261122", written[len(crlf):])
+        self.assertEqual(written.count("\n"), written.count("\r\n"))
+
     def test_a_frozen_correction_carries_an_amendment(self):
         import json
 
