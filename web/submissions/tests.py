@@ -74,6 +74,11 @@ class ParseTests(TestCase):
             (lambda d: d["divisions"][0]["games"].append(
                 game(3, "0999", 400, "0117", 300)), "not an entrant"),
             (lambda d: d["tournament"].update(start_date="22/11/2026"), "yyyy-mm-dd"),
+            # Worded for the director reading it in Baxter: names, not paths.
+            (lambda d: d["divisions"][0]["entrants"][1].update(player_number="ZZ5"),
+             r"^Division 1: Charles Reinke: 'ZZ5' is not a CoCo player number"),
+            (lambda d: d["divisions"][0]["games"][0].update(winner_score="x"),
+             r"^Division 1: round 1, Alec Sjöholm v Charles Reinke, winner score"),
         ):
             doc = document()
             mutate(doc)

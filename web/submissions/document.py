@@ -92,7 +92,10 @@ def _number(value, where):
     if GUEST.match(value):
         return value
     if not value.isdigit():
-        raise SubmissionError(f"{where}: {value!r} is not a player number")
+        raise SubmissionError(
+            f"{where}: {value!r} is not a CoCo player number (digits) or a guest "
+            f"number (T- and digits)"
+        )
     return canonical_player_number(value)
 
 
@@ -134,12 +137,14 @@ def parse(doc) -> Submission:
         raise SubmissionError("at least one division is required")
     divisions, ids = [], set()
     for i, d in enumerate(raw_divisions):
-        where = f"divisions[{i}]"
+        # Worded for the director, who reads these in Baxter: names, not paths.
+        where = f"division {i + 1}"
         if not isinstance(d, dict):
             raise SubmissionError(f"{where}: expected an object")
+        where = (d.get("name") or "").strip() or where
         pid = d.get("division")
         if not isinstance(pid, str) or not DIVISION_ID.match(pid):
-            raise SubmissionError(f"{where}.division {pid!r} is not a Baxter division id")
+            raise SubmissionError(f"{where}: {pid!r} is not a Baxter division id")
         if pid in ids:
             raise SubmissionError(f"{where}: division {pid} appears twice")
         ids.add(pid)
@@ -159,7 +164,7 @@ def parse(doc) -> Submission:
 def _division(d, pid, where):
     entrants, numbers = [], set()
     for j, e in enumerate(d.get("entrants") or []):
-        w = f"{where}.entrants[{j}]"
+        w = f"{where}: {(e.get('name') or '').strip() or f'entrant {j + 1}'}"
         number = _number(e.get("player_number"), w)
         if number == BYE:
             raise SubmissionError(f"{w}: the bye is not an entrant")
@@ -173,22 +178,26 @@ def _division(d, pid, where):
             Entrant(
                 number=number,
                 name=player_name,
-                rating=_int(e.get("rating", 0), f"{w}.rating"),
+                rating=_int(e.get("rating", 0), f"{w}, rating"),
                 rating_source=e.get("rating_source") or "",
             )
         )
     if not entrants:
         raise SubmissionError(f"{where}: no entrants")
 
+    names = {e.number: e.name for e in entrants} | {BYE: "the bye"}
     games = []
-    for j, g in enumerate(d.get("games") or []):
-        w = f"{where}.games[{j}]"
+    for g in d.get("games") or []:
+        sides = " v ".join(
+            names.get(str(g.get(k)).strip(), str(g.get(k))) for k in ("winner", "loser")
+        )
+        w = f"{where}: round {g.get('round', '?')}, {sides}"
         game = Game(
-            round=_int(g.get("round"), f"{w}.round"),
-            winner=_number(g.get("winner"), f"{w}.winner"),
-            winner_score=_int(g.get("winner_score"), f"{w}.winner_score"),
-            loser=_number(g.get("loser"), f"{w}.loser"),
-            loser_score=_int(g.get("loser_score"), f"{w}.loser_score"),
+            round=_int(g.get("round"), f"{w}, round"),
+            winner=_number(g.get("winner"), f"{w}, winner"),
+            winner_score=_int(g.get("winner_score"), f"{w}, winner score"),
+            loser=_number(g.get("loser"), f"{w}, loser"),
+            loser_score=_int(g.get("loser_score"), f"{w}, loser score"),
             winner_started=bool(g.get("winner_started")),
         )
         for side in (game.winner, game.loser):
