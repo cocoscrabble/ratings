@@ -1,5 +1,5 @@
 # Convenience targets. Requires uv (see CLAUDE.md); the web extra pulls in Django.
-.PHONY: run test check deploy deploy-rebuild local-setup local-start local-stop local-deploy
+.PHONY: run test check deploy deploy-rebuild local-setup local-start local-stop local-deploy local-e2e
 
 # Dev server port; override with `make run PORT=9000`.
 PORT ?= 8001
@@ -41,3 +41,9 @@ local-stop:
 	scripts/local-interchange.sh stop
 local-deploy:
 	scripts/local-interchange.sh deploy
+
+# The interchange end to end on a fresh local stack: refusal, sign-off to
+# rated, correction, withdrawal, each checked on both sides. Stops the stack
+# afterwards; `scripts/local_e2e/run.py --keep` leaves it up.
+local-e2e:
+	uv run --extra web python scripts/local_e2e/run.py

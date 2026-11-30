@@ -440,6 +440,14 @@ working trees, both dev databases and :8000 are never touched. Logins:
 (Baxter). `scripts/local-interchange.sh env cocodb|baxter` prints either side's
 environment for running `manage.py` against the stack.
 
+`make local-e2e` runs the whole interchange on a fresh stack and checks both
+sides at each step: a refused document, sign-off to rated (one commit, the
+guest renumbered, nothing held back), a correction and a withdrawal
+(`scripts/local_e2e/`: `run.py` orchestrates, `baxter_steps.py`/`cocodb_steps.py`
+run inside each app's `manage.py shell`, staff and director actions posted
+through their own views). About a minute; not part of CI, since it needs
+`../baxter`. Run it after changing either side of the interchange.
+
 ## Deployment (Dokku + Ansible)
 
 Deploys to a Dokku server; Ansible config lives in the sibling `../vps` repo
