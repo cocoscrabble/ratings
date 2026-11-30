@@ -401,6 +401,19 @@ class CorrectionTests(FlowFixture):
                       "Alec Sjöholm 470 – 400 Charles Reinke", lines)
         self.assertTrue(any(line.startswith("removed round 2") for line in lines))
 
+    def test_a_guest_renumbered_since_is_the_same_player(self):
+        # Baxter resubmits after applying the id map, so the guest comes back
+        # under the number they were given. Their games are not new games.
+        import json
+
+        from submissions.manage_views import game_changes
+
+        before = document(name="Test Open")
+        after = json.loads(json.dumps(self.corrected_document()).replace('"T-1"', '"0266"'))
+        (lines,) = game_changes(before, after, {"T-1": "0266"}).values()
+        self.assertEqual(lines, ["changed round 1: Alec Sjöholm 450 – 400 Charles Reinke → "
+                                 "Alec Sjöholm 470 – 400 Charles Reinke"])
+
     def test_approving_a_correction_keeps_the_guests_numbers(self):
         original = self.approved()
         original.status = Submission.RATED

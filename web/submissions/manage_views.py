@@ -152,20 +152,25 @@ def _decisions_from(request, submission):
     return decisions, errors
 
 
-def game_changes(before_doc, after_doc):
+def game_changes(before_doc, after_doc, renumbered=None):
     """What a correction changes: {division name: [lines]}.
 
     Games are matched by round and the two players; a match with different
     scores is a change, an unmatched one an addition or a removal.
+    ``renumbered`` is the earlier submission's id map: its guests come back
+    under their new numbers, and are the same players.
     """
-    def games(doc):
+    def games(doc, renumbered):
+        n = (renumbered or {}).get
         out = {}
         for d in doc.get("divisions", []):
-            names = {e["player_number"]: e["name"] for e in d.get("entrants", [])}
+            names = {n(e["player_number"], e["player_number"]): e["name"]
+                     for e in d.get("entrants", [])}
             names["BYE"] = "Bye"
             for g in d.get("games", []):
-                key = (g["round"], frozenset((g["winner"], g["loser"])))
-                scores = {g["winner"]: g["winner_score"], g["loser"]: g["loser_score"]}
+                winner, loser = n(g["winner"], g["winner"]), n(g["loser"], g["loser"])
+                key = (g["round"], frozenset((winner, loser)))
+                scores = {winner: g["winner_score"], loser: g["loser_score"]}
                 out.setdefault(d["division"], (d.get("name", ""), {}, names))[1][key] = scores
         return out
 
@@ -174,7 +179,7 @@ def game_changes(before_doc, after_doc):
         a, b = sorted(pair)
         return f"round {rnd}: {names.get(a, a)} {scores[a]} – {scores[b]} {names.get(b, b)}"
 
-    before, after = games(before_doc), games(after_doc)
+    before, after = games(before_doc, renumbered), games(after_doc, None)
     changes = {}
     for pid, (name, now, names) in after.items():
         _, then, old_names = before.get(pid, (name, {}, names))
@@ -273,7 +278,11 @@ def manage_submission(request, pk):
             # reads (and checks), so a Save first would be busywork.
             "can_approve": waiting and run.get("ok"),
             "automatic": configured_writer() is not None,
-            "changes": game_changes(submission.supersedes.document, submission.document)
+            "changes": game_changes(
+                submission.supersedes.document,
+                submission.document,
+                submission.supersedes.id_map,
+            )
             if submission.is_correction and submission.supersedes
             else {},
             "frozen": run.get("frozen", []),
