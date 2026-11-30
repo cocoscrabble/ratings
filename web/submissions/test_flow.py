@@ -528,3 +528,96 @@ class OverlayTests(FlowFixture):
         s = self.approved()
         _, _, _, _, rendered = prepare(s)
         self.assertNotIn(MANIFEST, overlay(self.reader(FakeRepo().files), rendered))
+
+
+class LocalGitWriterTests(TestCase):
+    """The local stand-in for GitHub, over a real bare repository."""
+
+    def setUp(self):
+        import subprocess
+        import tempfile
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        work, self.bare = f"{self.tmp.name}/work", f"{self.tmp.name}/repo.git"
+
+        def git(*args, cwd=work):
+            subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+        subprocess.run(["git", "init", "-b", "main", work], check=True, capture_output=True)
+        with open(f"{work}/data.csv", "w") as f:
+            f.write("a,b\n  1,2\n\n")
+        with open(f"{work}/old.csv", "w") as f:
+            f.write("x\n")
+        git("add", ".")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "start")
+        git("clone", "--bare", work, self.bare, cwd=self.tmp.name)
+
+    def writer(self, check=("true",)):
+        from submissions.local_repo import LocalGitWriter
+
+        return LocalGitWriter(self.bare, check=list(check))
+
+    def test_a_passing_change_is_one_commit_merged_onto_main(self):
+        w = self.writer()
+        start = w.head()
+        change = w.propose_change(
+            "submission/1", {"new.csv": "n\n", "old.csv": None}, "Rate it", "body"
+        )
+        self.assertEqual(change.number, 1)
+        state = w.change_state(1)
+        self.assertEqual(state.kind, MERGED)
+        self.assertEqual(w.head(), state.merged_sha)
+        self.assertEqual(w._git("rev-parse", f"{w.head()}^"), start)
+        self.assertEqual(w.read_file("new.csv"), "n\n")
+        self.assertIsNone(w.read_file("old.csv"))
+        # Untouched files come back byte for byte, whitespace and all.
+        self.assertEqual(w.read_file("data.csv"), "a,b\n  1,2\n\n")
+        self.assertEqual(w.read_file("old.csv", ref=start), "x\n")
+
+    def test_files_are_read_byte_for_byte(self):
+        w = self.writer()
+        w.propose_change("submission/1", {"crlf.csv": "a,b\r\n1,2\r\n"}, "t", "b")
+        self.assertEqual(w.read_file("crlf.csv"), "a,b\r\n1,2\r\n")
+
+    def test_a_failing_check_leaves_main_alone_and_says_why(self):
+        w = self.writer(check=("sh", "-c", "echo 'row 3: bad date'; exit 1"))
+        start = w.head()
+        w.propose_change("submission/1", {"new.csv": "n\n"}, "Rate it", "body")
+        state = w.change_state(1)
+        self.assertEqual(state.kind, FAILING)
+        self.assertIn("row 3: bad date", state.detail)
+        self.assertEqual(w.head(), start)
+
+    def test_the_check_sees_the_changes_files(self):
+        w = self.writer(check=("sh", "-c", 'test -f "${COCO_DATA_DIR%/data}/new.csv"'))
+        w.propose_change("submission/1", {"new.csv": "n\n"}, "Rate it", "body")
+        self.assertEqual(w.change_state(1).kind, MERGED)
+
+    def test_a_retry_keeps_the_number_and_a_new_branch_gets_the_next(self):
+        w = self.writer(check=("false",))
+        w.propose_change("submission/1", {"new.csv": "n\n"}, "Rate it", "body")
+        w.check = ["true"]
+        self.assertEqual(w.propose_change("submission/1", {"new.csv": "m\n"}, "t", "b").number, 1)
+        self.assertEqual(w.change_state(1).kind, MERGED)
+        self.assertEqual(w.propose_change("submission/2", {"z.csv": "z\n"}, "t", "b").number, 2)
+
+    def test_main_moving_under_an_open_change_makes_it_dirty(self):
+        w = self.writer()
+        w.propose_change("submission/1", {"new.csv": "n\n"}, "t", "b", auto_merge=False)
+        self.assertEqual(w.change_state(1).kind, OPEN)
+        w.propose_change("hand-fix", {"data.csv": "a,b\n"}, "t", "b")
+        self.assertEqual(w.change_state(1).kind, DIRTY)
+
+    def test_closing_a_change(self):
+        w = self.writer()
+        w.propose_change("withdraw/1", {"new.csv": "n\n"}, "t", "b", auto_merge=False)
+        w.close_change(1)
+        self.assertEqual(w.change_state(1).kind, CLOSED)
+
+    @override_settings(LOCAL_RATINGS_REPO="/somewhere/repo.git")
+    def test_configured_by_its_setting(self):
+        from submissions.local_repo import LocalGitWriter
+        from submissions.repo import configured_writer
+
+        self.assertIsInstance(configured_writer(), LocalGitWriter)

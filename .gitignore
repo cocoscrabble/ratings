@@ -21,3 +21,6 @@ output.RT
 latest_ratings.txt
 run-with-beta-*.csv
 complete-ratings-beta-*.csv
+
+# scripts/local-interchange.sh: the local Baxter + cocodb stack
+.local-interchange/

@@ -1,5 +1,5 @@
 # Convenience targets. Requires uv (see CLAUDE.md); the web extra pulls in Django.
-.PHONY: run test check deploy deploy-rebuild
+.PHONY: run test check deploy deploy-rebuild local-setup local-start local-stop local-deploy
 
 # Dev server port; override with `make run PORT=9000`.
 PORT ?= 8001
@@ -30,3 +30,14 @@ deploy:
 # deploying new code.
 deploy-rebuild:
 	./scripts/deploy.sh --rebuild
+
+# Baxter and cocodb together on this machine, for the ratings interchange end
+# to end (scripts/local-interchange.sh; GitHub and Dokku replaced locally).
+local-setup:
+	scripts/local-interchange.sh setup
+local-start:
+	scripts/local-interchange.sh start
+local-stop:
+	scripts/local-interchange.sh stop
+local-deploy:
+	scripts/local-interchange.sh deploy

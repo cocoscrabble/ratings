@@ -261,8 +261,13 @@ class GitHubAppWriter:
 def configured_writer():
     """The GitHub App writer if all three App settings are present, else None.
 
-    None means approval falls back to the download (phase 3): never open.
+    ``LOCAL_RATINGS_REPO`` (a bare clone, for local end-to-end runs) takes
+    precedence. None means approval falls back to the download (phase 3).
     """
+    if settings.LOCAL_RATINGS_REPO:
+        from submissions.local_repo import LocalGitWriter
+
+        return LocalGitWriter(settings.LOCAL_RATINGS_REPO)
     if not (
         settings.GITHUB_APP_ID
         and settings.GITHUB_APP_INSTALLATION_ID

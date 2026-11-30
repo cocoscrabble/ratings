@@ -64,6 +64,11 @@ GITHUB_APP_PRIVATE_KEY = (
     else os.environ.get("GITHUB_APP_PRIVATE_KEY", "").replace("\\n", "\n")
 )
 # The repository those PRs go to, and this site's address for links back.
+# A bare clone of this repository standing in for GitHub, for running Baxter
+# and cocodb together on one machine (submissions/local_repo.py,
+# scripts/local-interchange.sh). Takes precedence over the App. Never set in
+# production.
+LOCAL_RATINGS_REPO = os.environ.get("LOCAL_RATINGS_REPO", "")
 RATINGS_REPO = os.environ.get("RATINGS_REPO", "cocoscrabble/ratings")
 SITE_URL = os.environ.get("SITE_URL", "https://playerdb.cocoscrabble.org")
 CSRF_TRUSTED_ORIGINS = [

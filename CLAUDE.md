@@ -423,6 +423,23 @@ just reseeds genuine first-timers from their own results. A minimal ratings file
 listing *only* the new players is therefore sufficient. See
 `tests/test_missing_ratings.py`.
 
+### Running with Baxter locally (the ratings interchange end to end)
+
+`scripts/local-interchange.sh` (`make local-setup`, `local-start`,
+`local-deploy`, `local-stop`) runs cocodb on :8011 and Baxter (`../baxter`) on
+:8010, wired together with matching tokens, so a submission can go all the way:
+submit in Baxter → sign off at `/manage/submissions/` → commit → check → merge
+→ `make local-deploy` → rated → Baxter syncs the official ratings. GitHub is
+replaced by a bare clone of this repo (`submissions/local_repo.py`, selected by
+`LOCAL_RATINGS_REPO`): auto-merge runs `coco-rate check` on the change's files
+and fast-forwards `main`. Dokku is replaced by `deploy`, which checks `main`
+out and runs the release phase and postdeploy. All state is in
+`.local-interchange/`. Baxter starts from a copy of its dev database; the
+working trees, both dev databases and :8000 are never touched. Logins:
+`local-staff`/`local-staff-pass` (cocodb), `local-director`/`local-director-pass`
+(Baxter). `scripts/local-interchange.sh env cocodb|baxter` prints either side's
+environment for running `manage.py` against the stack.
+
 ## Deployment (Dokku + Ansible)
 
 Deploys to a Dokku server; Ansible config lives in the sibling `../vps` repo
