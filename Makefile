@@ -15,7 +15,7 @@ run:
 # Run all tests: the engine's unittest suite and both Django apps' suites.
 test:
 	uv run --extra web python -m unittest
-	uv run --extra web python web/manage.py test accounts players ratings
+	uv run --extra web python web/manage.py test accounts players ratings submissions
 
 # Check the tournament list and results files: run after adding a tournament.
 check:

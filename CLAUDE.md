@@ -89,7 +89,7 @@ uv sync --extra web                    # install Django (+ gunicorn)
 uv run python web/manage.py migrate    # apply schema
 uv run python web/manage.py import_csv --current data/players.csv  # seed players
 uv run python web/manage.py build_db   # rebuild the ratings projection from results/
-uv run python web/manage.py test accounts players ratings  # all three apps
+uv run python web/manage.py test accounts players ratings submissions  # all four apps
 uv run python web/manage.py runserver  # browse locally (or: make run)
 
 # Rate the history (from the milestone). The named file gets the LATEST tournament's per-player
@@ -401,7 +401,7 @@ Django is an optional `web` extra (`uv sync --extra web`); the `coco_ratings`
 engine stays dependency-free. Prod uses Postgres via `DATABASE_URL`; SQLite
 locally. The hashed/manifest static backend is used only in prod (collectstatic
 runs in the Docker build); dev/tests use plain storage. Run `manage.py test
-accounts players ratings` for all three apps (bare `manage.py test` misses `web/`
+accounts players ratings submissions` for every app (bare `manage.py test` misses `web/`
 apps). Outside DEBUG, settings refuse to start on the dev `SECRET_KEY` fallback
 (it signs session cookies, so it would make staff sessions forgeable) and turn on
 `SECURE_SSL_REDIRECT` / secure cookies / HSTS; the Dockerfile's `collectstatic`
