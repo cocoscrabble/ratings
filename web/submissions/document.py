@@ -73,6 +73,16 @@ class Submission:
     divisions: tuple
 
     @property
+    def rating_date(self):
+        """The date the tournament is rated on: its **last day**.
+
+        It is the ``Date`` column of data/tournaments.csv, which is also the
+        date deviations are aged to, so Baxter's live projection ages to the
+        same day (its ``end_date``, else ``start_date``) and the two agree.
+        """
+        return self.end_date or self.start_date
+
+    @property
     def guests(self):
         """Every distinct guest, by number, with the name Baxter knows."""
         seen = {}

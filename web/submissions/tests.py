@@ -103,6 +103,13 @@ class RenderTests(TestCase):
         self.assertEqual(out.source_rows, [[fn, "baxter:d_test0001"]])
         self.assertEqual(out.tournament_rows[0][5:7], [fn, "2026-11-22"])
 
+    def test_a_multi_day_tournament_is_dated_by_its_last_day(self):
+        # The date deviations are aged to; Baxter's projection uses the same.
+        parsed = parse(document(end_date="2026-11-23"))
+        numbers = {n: n for n, _, _ in PLAYERS} | {"T-1": "0300"}
+        out = render(parsed, {}, numbers, {}, set(), set())
+        self.assertEqual(out.tournament_rows[0][6], "2026-11-23")
+
     def test_cocodb_spells_the_names(self):
         """The validator compares names with data/players.csv, not Baxter's."""
         doc = document()

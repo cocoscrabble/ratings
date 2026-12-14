@@ -128,7 +128,7 @@ def guest_candidates(name, names, limit=5):
 
 def _same_day(parsed, rendered_filenames):
     """Already-listed tournaments on this submission's date: the order question."""
-    day = parsed.start_date.isoformat()
+    day = parsed.rating_date.isoformat()
     return [
         {"filename": t.filename, "name": t.fancy_name, "division": t.division}
         for t in TournamentDB.read_csv().tournaments

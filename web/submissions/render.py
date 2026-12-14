@@ -127,7 +127,7 @@ def render(submission, decisions, numbers, names, listed_numbers, taken_filename
             "",
             "",
             filename,
-            submission.start_date.isoformat(),
+            submission.rating_date.isoformat(),
             order.get(division.public_id, ""),
         ])
         out.source_rows.append([filename, f"baxter:{division.public_id}"])
